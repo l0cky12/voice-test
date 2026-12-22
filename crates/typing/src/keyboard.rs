@@ -37,6 +37,7 @@ const KEY_GAP: Duration = Duration::from_millis(2);
 const LINGER: Duration = Duration::from_millis(200);
 
 /// Types `text` into the focused window. Returns once apps have read it all.
+/// Tabs, line breaks and other control characters are typed as spaces.
 pub fn type_text(text: &str) -> Result<(), TypeError> {
     if text.is_empty() {
         return Ok(());

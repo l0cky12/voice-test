@@ -6,6 +6,7 @@ Runs the release build in the Hyprland session its environment names:
 
 import json
 import os
+import select
 import subprocess
 import sys
 import tempfile
@@ -100,6 +101,8 @@ class Window:
     def ask(self, command):
         self.process.stdin.write(command + "\n")
         self.process.stdin.flush()
+        if not select.select([self.process.stdout], [], [], TIMEOUT)[0]:
+            sys.exit("the test window stopped answering")
         return json.loads(self.process.stdout.readline())
 
 

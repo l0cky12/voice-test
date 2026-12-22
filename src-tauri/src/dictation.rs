@@ -62,6 +62,8 @@ pub struct Dictation {
 
 struct State {
     phase: Phase,
+    /// Counts dictations, so an old failure can't hide a newer one's message.
+    number: u32,
     current: String,
     texts: Cycle<IntoIter<String>>,
 }
@@ -70,6 +72,7 @@ impl Dictation {
     pub fn new(pill: Pill, texts: Vec<String>) -> Self {
         let state = State {
             phase: Phase::Idle,
+            number: 0,
             current: String::new(),
             texts: texts.into_iter().cycle(),
         };
@@ -91,24 +94,27 @@ impl Dictation {
         };
         state.phase = phase;
         if phase == Phase::Listening {
+            state.number += 1;
             state.current = state.texts.next().unwrap_or_default();
         } else {
             let dictation = self.clone();
-            let text = state.current.clone();
-            thread::spawn(move || dictation.type_text(&text));
+            let (number, text) = (state.number, state.current.clone());
+            thread::spawn(move || dictation.type_text(number, &text));
         }
         self.pill.show(phase, &state.current);
         phase
     }
 
-    fn type_text(&self, text: &str) {
-        hyprland::ignore_shortcuts_while_typing();
-        match typing::type_text(text) {
-            Ok(()) => self.finish(Event::Typed),
-            Err(error) => {
-                self.fail(&error.to_string());
+    fn type_text(&self, number: u32, text: &str) {
+        let typed = hyprland::prepare_to_type()
+            .map_err(String::from)
+            .and_then(|()| typing::type_text(text).map_err(|error| error.to_string()));
+        match typed {
+            Ok(()) => self.finish(number, Event::Typed),
+            Err(message) => {
+                self.fail(&message);
                 thread::sleep(MESSAGE_TIME);
-                self.finish(Event::MessageRead);
+                self.finish(number, Event::MessageRead);
             }
         }
     }
@@ -121,8 +127,11 @@ impl Dictation {
         }
     }
 
-    fn finish(&self, event: Event) {
+    fn finish(&self, number: u32, event: Event) {
         let mut state = self.state();
+        if state.number != number {
+            return;
+        }
         if let Some(phase) = state.phase.after(event) {
             state.phase = phase;
             self.pill.hide();
