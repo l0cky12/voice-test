@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quiet pill mockup</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+.bar{display:flex;justify-content:flex-end;margin-bottom:4px}
+.ctl{border:1px solid var(--border);border-radius:8px;padding:6px 12px;font-size:13px;color:var(--foreground)}
+.ctl:hover{background:var(--muted)}
+.ctl:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.style{margin-bottom:64px;container-type:inline-size}
+.head{display:flex;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:14px}
+.head h2{font-size:20px;font-weight:600;letter-spacing:-.01em;margin-bottom:4px}
+.head p{font-size:14px;line-height:1.45;max-width:58ch;color:var(--muted-foreground)}
+.head .ctl{flex:none}
+
+/* shared scaffolding */
+.desk{border-radius:14px;overflow:hidden;font-family:var(--ui);color:var(--ink);background:var(--wall);padding:20px;position:relative}
+.note{background:var(--note);color:var(--noteink);border-radius:10px;padding:14px 18px;height:108px;font-size:15px;line-height:1.5;max-width:520px;margin:0 auto}
+.note small{display:block;font-size:12.5px;opacity:.72;margin-bottom:6px}
+.caret{display:inline-block;width:2px;height:1.1em;background:currentColor;vertical-align:-.2em;margin-left:1px}
+.live{min-height:104px;display:flex;align-items:center;justify-content:center;margin-top:14px}
+.w{display:inline-block;white-space:pre}
+.undo{font-weight:600;padding:5px 10px;border-radius:8px;flex:none}
+.win{background:var(--bg);color:var(--ink);font-family:var(--ui);margin-top:8px;border-radius:12px;overflow:hidden;display:grid}
+.win ::selection{background:var(--acc);color:var(--accink)}
+.win button:focus-visible,.win input:focus-visible,.desk button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+nav{display:flex}
+nav button{display:flex;align-items:center;gap:9px;text-align:left}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.main{padding:22px 24px 24px;min-height:432px;min-width:0}
+.main h3{font-size:19px;font-weight:600;margin-bottom:4px}
+.sub{font-size:13.5px;color:var(--soft);line-height:1.45;margin-bottom:16px}
+.m p{font-size:13px;line-height:1.4;color:var(--soft)}
+.btn{font-size:13px;font-weight:600;border-radius:8px;padding:7px 12px;background:var(--btn);color:var(--btnink);white-space:nowrap}
+.btn:hover{filter:brightness(1.08)}
+.state{font-size:13px;font-weight:600;white-space:nowrap}
+.all{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px;font-variant-numeric:tabular-nums}
+.all td{padding:8px 0;border-top:1px solid var(--line)}
+.all td+td{text-align:right;color:var(--soft);padding-left:10px}
+.all button{font-weight:600;color:var(--link);padding:2px 4px;border-radius:5px}
+.all button:hover{text-decoration:underline;text-underline-offset:3px}
+h4{font-size:14px;font-weight:600;margin:22px 0 4px}
+.h{display:grid;grid-template-columns:62px 1fr auto;gap:12px;padding:12px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.45;align-items:start}
+.h time{color:var(--soft);font-size:13px;font-variant-numeric:tabular-nums;padding-top:1px}
+.find{width:100%;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--field);font-size:14px;margin-bottom:12px}
+.find::placeholder{color:var(--soft);opacity:1}
+.row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;border-top:1px solid var(--line);font-size:14px}
+.row span small{display:block;color:var(--soft);font-size:13px;margin-top:2px}
+.keys{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+kbd{font:inherit;font-weight:600;font-size:13px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--field)}
+.sw{width:40px;height:24px;border-radius:12px;background:var(--off);position:relative;flex:none;transition:background .18s}
+.sw::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:3px;left:3px;transition:transform .18s cubic-bezier(.2,.8,.2,1)}
+.sw[aria-checked=true]{background:var(--acc)}
+.sw[aria-checked=true]::after{transform:translateX(16px);background:var(--accink)}
+[hidden]{display:none!important}
+
+/* 1 quiet */
+.s1{--ui:Geist,var(--font-sans);--wall:#39444a;--note:#f4f6f6;--noteink:#1c2326;--bg:#1a1f21;--side:#21282a;--ink:#e9eeed;--soft:#a3afae;--line:#323b3d;--field:#242b2d;--off:#4a5557;--acc:#93d4ac;--accink:#12201a;--btn:#323c3e;--btnink:#e9eeed;--link:#93d4ac;--focus:#93d4ac}
+.s1.light{--wall:#cfd8d8;--note:#fff;--bg:#fbfcfc;--side:#eef2f1;--ink:#1c2326;--soft:#57646a;--line:#dde4e3;--field:#fff;--off:#a9b5b5;--acc:#24704a;--accink:#fff;--btn:#e3e9e8;--btnink:#1c2326;--link:#24704a;--focus:#24704a}
+.s1 .pill{background:#14191a;color:#eef3f2;border-radius:27px;height:54px;padding:0 10px 0 18px;display:flex;align-items:center;gap:14px;width:min(100%,610px);box-shadow:0 10px 28px rgba(10,18,20,.32)}
+.s1 .wave{display:flex;gap:3px;align-items:center;height:22px;flex:none}
+.s1 .wave i{width:3px;height:100%;border-radius:2px;background:#93d4ac;transform:scaleY(.25);animation:wv .9s ease-in-out infinite alternate}
+.s1 .wave i:nth-child(2){animation-delay:-.5s}.s1 .wave i:nth-child(3){animation-delay:-.2s}.s1 .wave i:nth-child(4){animation-delay:-.75s}.s1 .wave i:nth-child(5){animation-delay:-.35s}
+@keyframes wv{to{transform:scaleY(1)}}
+.s1 [data-phase=typed] .wave i,.s1 [data-phase=check] .wave i{animation:none}
+.s1 .words{flex:1;min-width:0;overflow:hidden;display:flex;justify-content:flex-end;white-space:nowrap;font-size:15px}
+.s1 .words>span{margin-right:auto;flex:none}
+.s1 .w{color:#94a2a1;transition:color .3s}
+.s1 .w.ok{color:#f3f7f6}
+.s1 .w.fix{color:#93d4ac}
+.s1 .undo{background:#2a3234}
+.s1 .win{grid-template-columns:158px 1fr}
+.s1 nav{flex-direction:column;gap:2px;background:var(--side);padding:16px 10px}
+.s1 nav button{padding:8px 10px;border-radius:7px;font-size:14px;color:var(--soft)}
+.s1 nav button:hover{color:var(--ink)}
+.s1 nav [aria-current]{background:var(--btn);color:var(--ink);font-weight:500}
+.s1 .m{display:grid;grid-template-columns:1fr auto;gap:2px 14px;align-items:center;padding:13px 0;border-top:1px solid var(--line);position:relative}
+.s1 .m b{font-weight:600;font-size:15px}
+.s1 .m .act{grid-row:1/3;grid-column:2}
+.s1 .m.on .state{color:var(--link)}
+.s1 .prog{width:96px;height:4px;border-radius:2px;background:var(--btn);margin-top:6px}
+.s1 .prog::after{content:"";display:block;width:62%;height:100%;border-radius:2px;background:var(--acc)}
+
+
+@container (max-width:560px){
+ .s1 .win{grid-template-columns:1fr}
+ .s1 nav{flex-direction:row;padding:10px}
+ .main{padding:18px 16px!important}.desk{padding-inline:12px}
+ .all .lang{display:none}.head{align-items:flex-start}
+}
+@media (prefers-reduced-motion:reduce){*,*::after{animation:none!important;transition:none!important}}
+.paused *{animation-play-state:paused!important}
+</style></head><body>
+<div class="bar"><button class="ctl" id="pause" aria-pressed="false">Pause demo</button></div>
+<div id="root"></div>
+<script>
+const I={models:'<svg class="i" viewBox="0 0 24 24"><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+history:'<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+keys:'<svg class="i" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M8 14h8"/></svg>',
+mic:'<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>'};
+const S=[
+ {c:'s1',mode:'dark',n:'Quiet pill',d:'A small dark pill. Grey words are still a guess, and they turn white once settled. The window stays plain so you can set it up and forget it.',lead:'<span class="wave"><i></i><i></i><i></i><i></i><i></i></span>'}];
+const M=[['Light','Older laptops. 295 MB. About 2.2 wrong words per 100.','','<button class="btn">Download</button>'],
+['Balanced','Most computers. 731 MB. About 1.6 wrong words per 100.','on','<span class="state">In use</span>'],
+['Best','Balanced, plus a recheck after you stop. 3.1 GB in total. About 1.4 wrong words per 100.','dl','<span class="state">62% downloaded</span><div class="prog"></div>']];
+const T=[['Moonshine Tiny','English','50 MB'],['Parakeet v3','25 languages','739 MB'],['Whisper large-v3-turbo','100 languages','886 MB']];
+const H=[['2:14 PM','Can we move the call to Thursday at 3:15?'],['1:52 PM','Order two more boxes of printer paper and the blue folders.'],['11:20 AM','The build works on my laptop now. I still need to test it on Windows.'],['9:05 AM','Remind me to water the plants when I get home.']];
+document.getElementById('root').innerHTML=S.map(s=>`<section class="style ${s.c} ${s.mode}"><div class="head"><div><h2>${s.n}</h2><p>${s.d}</p></div><button class="ctl mode">${s.mode=='dark'?'Show light':'Show dark'}</button></div>
+<div class="desk"><div class="note"><small>Example message in another app</small><span class="out"></span><span class="caret"></span></div>
+<div class="live"><div class="pill" data-phase="listen">${s.lead}<div class="words"><span></span></div><button class="undo" hidden>Undo</button></div></div></div>
+<div class="win"><nav aria-label="${s.n} screens"><button data-t="models" aria-current="page">${I.models}Models</button><button data-t="history">${I.history}History</button><button data-t="keys">${I.keys}Shortcut</button></nav>
+<div class="main"><div data-p="models"><h3>Models</h3><p class="sub">Best is recommended for this computer. You can keep dictating while it downloads.</p><div class="models">${M.map(m=>`<div class="m ${m[2]}"><b data-w="${m[0]}">${m[0]}</b><p>${m[1]}</p><div class="act">${m[3]}</div></div>`).join('')}</div>
+<h4>All models</h4><table class="all">${T.map(t=>`<tr><td>${t[0]}</td><td class="lang">${t[1]}</td><td>${t[2]}</td><td><button aria-label="Download ${t[0]}">Download</button></td></tr>`).join('')}</table></div>
+<div data-p="history" hidden><h3>History</h3><p class="sub">Text only, saved on this computer. Deleted after 30 days.</p><input class="find" placeholder="Search what you said" aria-label="Search history">${H.map(h=>`<div class="h"><time>${h[0]}</time><span>${h[1]}</span><button class="btn copy">Copy</button></div>`).join('')}</div>
+<div data-p="keys" hidden><h3>Shortcut</h3><p class="sub">Works in any app.</p><div class="row"><span>Start and stop dictation</span><span class="keys"><span class="k"><kbd>Super</kbd> <kbd>R</kbd></span><button class="btn chg">Change</button></span></div>
+${[['Hold to talk','Off means press once to start and again to stop.',0],['Recheck the audio when I stop','Uses the Best model. Fixes words such as 15 and 50.',1],['Review before typing','Shows the text and waits for your OK.',0],['Save history','',1]].map(r=>`<div class="row"><span>${r[0]}${r[1]?`<small>${r[1]}</small>`:''}</span><button class="sw" role="switch" aria-checked="${!!r[2]}" aria-label="${r[0]}"></button></div>`).join('')}</div></div></div></section>`).join('');
+const $=(q,e=document)=>[...e.querySelectorAll(q)];
+$('.style').forEach(s=>{
+ $('.mode',s)[0].onclick=e=>{const d=s.classList.toggle('dark');s.classList.toggle('light',!d);e.target.textContent=d?'Show light':'Show dark'};
+ $('nav button',s).forEach(b=>b.onclick=()=>{$('nav button',s).forEach(x=>x.removeAttribute('aria-current'));b.setAttribute('aria-current','page');$('[data-p]',s).forEach(p=>p.hidden=p.dataset.p!=b.dataset.t)});
+ $('.sw',s).forEach(b=>b.onclick=()=>b.setAttribute('aria-checked',b.getAttribute('aria-checked')!='true'));
+ $('.find',s)[0].oninput=e=>$('.h',s).forEach(h=>h.hidden=!h.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
+ $('.undo',s)[0].onclick=()=>$('.out',s)[0].textContent='';
+ const c=$('.chg',s)[0],k=$('.k',s)[0];c.onclick=()=>{c.textContent='Press new keys';c.onkeydown=e=>{e.preventDefault();if(['Control','Shift','Alt','Meta'].includes(e.key))return;
+  const a=[];if(e.metaKey)a.push('Super');if(e.ctrlKey)a.push('Ctrl');if(e.altKey)a.push('Alt');if(e.shiftKey)a.push('Shift');a.push(e.key==' '?'Space':e.key.length==1?e.key.toUpperCase():e.key);
+  k.replaceChildren(...a.flatMap(x=>{const n=document.createElement('kbd');n.textContent=x;return[n,' ']}));c.textContent='Change';c.onkeydown=null}};
+});
+const G="Can we move the call to Thursday at 3:50? I'll bring the budget numbers.".split(' '),BAD=8,FIX='3:15?';
+const FINAL=G.map((w,i)=>i==BAD?FIX:w).join(' ');
+let n=9,hold=0,paused=false;
+function draw(){const L=G.length,ph=n<=L+3?'listen':n<=L+7?'check':'typed';
+ $('.style').forEach(s=>{const p=$('.pill',s)[0];p.dataset.phase=ph;const box=$('.words>span',s)[0];
+ if(n==1)box.textContent='';
+ G.slice(0,n).forEach((g,i)=>{let e=box.children[i];if(!e){e=document.createElement('span');e.className='w';box.append(e,' ')}
+  const fixed=i==BAD&&n>L+5,t=fixed?FIX:g;if(e.dataset.w!=t){e.textContent=t;e.dataset.w=t}
+  const cls='w'+(fixed?' fix':(i<n-3&&i!=BAD)?' ok':'');if(e.className!=cls)requestAnimationFrame(()=>e.className=cls)});
+ const u=$('.undo',s)[0],o=$('.out',s)[0];if(ph=='typed'&&u.hidden){u.hidden=false;o.textContent=FINAL}if(ph!='typed'){u.hidden=true;o.textContent=''}})}
+draw();
+if(matchMedia('(prefers-reduced-motion:reduce)').matches){n=G.length+8;draw();document.getElementById('pause').hidden=true}
+else setInterval(()=>{if(paused)return;n=n>G.length+24?1:n+1;draw()},270);
+document.getElementById('pause').onclick=e=>{paused=!paused;document.body.classList.toggle('paused',paused);e.target.textContent=paused?'Play demo':'Pause demo';e.target.setAttribute('aria-pressed',paused)};
+document.addEventListener('click',e=>{if(e.target.matches('.copy')){e.target.textContent='Copied';setTimeout(()=>e.target.textContent='Copy',1200)}});
+</script></body></html>

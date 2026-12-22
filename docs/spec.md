@@ -1,0 +1,121 @@
+# Dictation app spec
+
+The owner agreed to these decisions on 2026-12-22. Ask before changing one.
+The look is in [mockup.html](mockup.html). Open it in a browser to see the live demo. Its transcripts are made up.
+
+## What it does
+
+A desktop dictation app. You press a shortcut, talk, and press it again. The text lands in whatever app you were using. Speech is turned into text on the computer, never online.
+
+1. The shortcut opens a small dark pill at the bottom of the screen with a waveform.
+2. Words appear in the pill as you speak. Grey words are still a guess. Settled words are white.
+3. After you stop, a second model rechecks the audio if this computer can handle it. Words it corrected turn green.
+4. The app types the final text into the focused window, then offers Undo.
+
+Settings:
+- Change the shortcut inside the app. Press once to start and again to stop is the default. Hold to talk is an option.
+- Review before typing: off by default.
+- Recheck the audio when I stop: on when the Best model is in use.
+- Clean up punctuation and "um" with a small language model: off by default. It may change punctuation and remove filler words. It may not reword, add or drop anything else. Compare its output with the input in code, and keep the original if any other word changed.
+
+Rules:
+- Skip the recheck when the app expects it to take more than 1 second. Work that out from the speed measured on this computer. Type the live text instead.
+- Undo removes only the text the app just typed. If the focused window has changed or the user has typed since, do nothing and say why.
+- Never save audio. Never write what the user said to a log.
+- Use the network only to download models and the model list.
+
+## Models
+
+Every model runs through transcribe.cpp. Sizes are for the Q8_0 files. Errors are wrong words per 100 on LibriSpeech, which is clean audiobook speech, so a real microphone will do worse.
+
+| Choice | Model ID | Size | Errors | License |
+|---|---|---|---|---|
+| Light | `moonshine-streaming-medium` | 295 MB | 2.16 | MIT |
+| Balanced | `parakeet-unified-en-0.6b` | 731 MB | 1.6 | NVIDIA Open Model License |
+| Best | Balanced for live words, plus `cohere-transcribe-2.0` for the recheck | 731 MB + 2,352 MB | 1.37 after the recheck | adds Apache-2.0 |
+
+- Best shows its full download, about 3.1 GB, less any part already on disk.
+- `cohere-transcribe-2.0` can't stream, so it can only do the recheck. `cohere-transcribe-2.0-nano` (528 MB) is worth measuring as a lighter recheck.
+- The full list includes `moonshine-streaming-tiny` (50 MB, 4.52 errors) for very weak computers. For other languages it includes `nemotron-3.5-asr-streaming-0.6b` (751 MB, 32 languages, streams), `parakeet-tdt-0.6b-v3` (739 MB, 25 languages) and `whisper-large-v3-turbo` (886 MB, 100 languages).
+- A model without the `streaming` capability can't show live words. Say so in the list.
+- Files are at `huggingface.co/handy-computer/<model ID>-gguf`, named `<model ID>-Q8_0.gguf`.
+- Each transcribe.cpp release has a `catalog.db` with sizes, languages, licenses, capabilities and speeds. Build the model list from it. It has no NVIDIA speeds, so measure on the computer itself.
+
+First launch checks memory, graphics card and free disk space, recommends one choice and downloads it in one click. Downloads show progress, can be cancelled, resume after a dropped connection and are checked before use. Switching models never needs a command line, a reinstall or a restart. The app shows each model's own license.
+
+## History
+
+Text only, on this computer, deleted after 30 days. It has search, copy, pause, delete one and delete all. First launch asks whether to turn it on. The history screen tells the user to pause it before dictating private information, such as anything about students.
+
+## Look
+
+- Follow the mockup: the pill, a plain main window with Models, History and Shortcut, light and dark.
+- The pill is dark in both modes and never takes keyboard focus.
+- Bundle the font. Don't load it from the internet.
+- Respect the system's reduced motion setting. Everything works from the keyboard.
+
+## How it's built
+
+- Tauri 2 with a Rust core and a web front end.
+- The `transcribe-cpp` Rust crate, 0.6.0 when this was written. CPU and Vulkan ship by default. The NVIDIA CUDA build is about 258 MB, so leave it out unless measurements show it's worth it.
+- MIT licensed. Use a placeholder name, kept in one place so it's easy to change.
+- Hyprland and KDE get full support. GNOME gets limited support because it doesn't allow the overlay type the pill uses. Windows comes after this spec, and macOS later.
+- Installs from the AUR, an AppImage and a `.deb`.
+
+### Known traps
+
+- Don't use `wtype`. On Hyprland it can type wrong characters into XWayland windows, and there are reports of the same in native windows when the text has many different characters. It's the main suspect for the owner's current dictation tool typing random letters and numbers. That was never reproduced, so don't treat it as proven.
+- Hyprland ignores shortcuts that apps suggest. Ask, then write a small separate shortcut file. Support both Lua and `.conf` Hyprland setups. The owner's is Lua.
+- If the user is still holding Super or Ctrl when the app types, the text can trigger desktop shortcuts. See the comment at the top of `~/.config/hypr/conf/keybindings.lua`.
+- If the app pastes through the clipboard, put back what was there before.
+- Tauri windows can have display glitches on Linux.
+
+### Code to learn from
+
+[Handy](https://github.com/cjpais/Handy) is an MIT app with the same Tauri and transcribe.cpp base. Read it for solutions. Don't fork it or copy its look. If you copy code, keep its license notice.
+- Pill: `src-tauri/src/overlay.rs`, which uses `gtk-layer-shell`
+- Typing: `src-tauri/src/clipboard.rs`, `src-tauri/src/input.rs`
+- Downloads: `src-tauri/src/managers/model/download.rs`
+- Model list: `src-tauri/src/catalog/`, `scripts/sync-catalog.ts`
+
+For live words, see `bindings/rust/transcribe-cpp/examples/streaming.rs` in [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
+
+## The owner's computer
+
+Arch Linux, Hyprland 0.57, PipeWire, Ryzen 9 5900X, 62 GB RAM, RTX 3070 8 GB and a second AMD card.
+
+Super+R runs the current dictation script, `~/.config/hypr/scripts/voice-dictation`. Leave that script, its shortcut and the rest of `~/.config/hypr` alone until the owner says otherwise. Use a different shortcut while building. The finished app must spot a shortcut that's taken and ask before taking it over.
+
+## Steps
+
+Do them in order. Finish and prove one before starting the next.
+
+### 1. Pill and typing, no speech yet
+
+A test shortcut shows the pill, then types fixed test text into the focused window. This comes first because it's the part most likely to fail.
+
+Done means: a test types 20 texts, including `QA abc 123`, `3:15`, `$1,204.50`, accented letters and one of 500 characters, into a native Wayland window and an XWayland window, and all 40 results match exactly. The pill never takes focus.
+
+### 2. Speech
+
+Microphone, live words, recheck, the 1 second rule. Load the model from a fixed path for now.
+
+Done means: a recorded 24 second clip shows words while it plays. The final text is typed within 1.5 seconds of the end. The old setup took 3.3 seconds to transcribe a clip that long. A second test with a slow recheck types the live text instead.
+
+### 3. Models
+
+Hardware check, recommendation, downloads, the Models screen, switching, and the optional cleanup model. Propose which cleanup model and runtime to use before building that part.
+
+Done means: starting with no models, one click downloads the recommended one and dictation works without a restart. A download cut off halfway resumes, and a damaged file is refused.
+
+### 4. The rest of the app
+
+First launch, shortcut setting and conflict check, hold to talk, review before typing, undo, history.
+
+Done means: changing the shortcut in the app works right away, and picking one that's taken shows a warning. In a test database, a 31 day old entry is deleted, a 29 day old entry stays, and nothing is saved while history is paused.
+
+### 5. Other desktops and installing
+
+KDE, GNOME's limits, the packages, the README and license notices.
+
+Done means: each package installs on a clean virtual machine or container and opens. Dictation works on KDE. On GNOME, dictation works and the README lists what doesn't.
