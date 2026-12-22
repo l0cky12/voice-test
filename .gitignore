@@ -3,3 +3,4 @@
 node_modules
 .audit/
 /proof/
+/src-tauri/gen

@@ -1,0 +1,18 @@
+[package]
+# Placeholder. This is the only place the app's name is written.
+name = "voice-test"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = "2.6"
+
+[dependencies]
+gtk = "0.19"
+serde_json = "1"
+tauri = { version = "2.13.1", features = ["custom-protocol"] }
+typing = { path = "../crates/typing" }
+
+[dev-dependencies]
+tempfile = "3"
