@@ -1,0 +1,61 @@
+@font-face {
+  font-family: Geist;
+  src: url(geist/Geist-Variable.woff2) format("woff2");
+  font-weight: 100 900;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+/* The window is taller and wider than the pill so its shadow isn't cut. */
+body {
+  height: 100vh;
+  padding: 0 28px 40px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  font-family: Geist, sans-serif;
+}
+
+.pill {
+  width: min(100%, 610px);
+  height: 54px;
+  padding: 0 10px 0 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 27px;
+  background: #14191a;
+  color: #eef3f2;
+  box-shadow: 0 10px 28px rgba(10, 18, 20, .32);
+}
+
+.wave { display: flex; gap: 3px; align-items: center; height: 22px; flex: none; }
+.wave i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: #93d4ac;
+  transform: scaleY(.25);
+}
+.listening .wave i { animation: wave .9s ease-in-out infinite alternate; }
+.wave i:nth-child(2) { animation-delay: -.5s; }
+.wave i:nth-child(3) { animation-delay: -.2s; }
+.wave i:nth-child(4) { animation-delay: -.75s; }
+.wave i:nth-child(5) { animation-delay: -.35s; }
+@keyframes wave { to { transform: scaleY(1); } }
+
+.words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.words > span { margin-right: auto; flex: none; color: #f3f7f6; }
+
+@media (prefers-reduced-motion: reduce) {
+  .listening .wave i { animation: none; }
+}
