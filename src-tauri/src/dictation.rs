@@ -9,7 +9,7 @@ use std::{
     vec::IntoIter,
 };
 
-use crate::pill::Pill;
+use crate::{hyprland, pill::Pill};
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
 
@@ -102,6 +102,7 @@ impl Dictation {
     }
 
     fn type_text(&self, text: &str) {
+        hyprland::ignore_shortcuts_while_typing();
         match typing::type_text(text) {
             Ok(()) => self.finish(Event::Typed),
             Err(error) => {

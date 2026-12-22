@@ -1,5 +1,6 @@
 mod control;
 mod dictation;
+mod hyprland;
 mod layer_shell;
 mod pill;
 
