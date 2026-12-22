@@ -42,8 +42,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         if loaded.recv().is_ok() {
             let dictation = Dictation::new(pill, texts);
             instance.serve(|request| match request {
-                Request::Toggle => dictation.toggle(),
-                Request::Status => dictation.phase(),
+                Request::Toggle => dictation.toggle().to_string(),
+                Request::Status => dictation.status(),
             });
         }
         handle.exit(0);

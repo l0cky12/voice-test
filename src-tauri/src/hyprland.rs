@@ -1,7 +1,7 @@
 //! What only Hyprland needs.
 
 use std::{
-    env,
+    env, fs,
     io::{self, Read, Write},
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
@@ -17,6 +17,7 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(1);
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(20);
 
+const NOT_HYPRLAND: &str = "Typing only works in Hyprland, so nothing was typed.";
 const NO_ANSWER: &str = "Hyprland didn't answer, so typing stopped.";
 const REFUSED: &str = "Can't check where the text would go, so typing stopped.";
 const LOCKED: &str = "The screen is locked, so typing stopped.";
@@ -36,22 +37,29 @@ pub struct Target {
     typing: bool,
 }
 
-/// The active window, or `None` outside Hyprland.
-pub fn target() -> Result<Option<Target>, &'static str> {
-    let Some(session) = env::var_os("HYPRLAND_INSTANCE_SIGNATURE") else {
-        return Ok(None);
-    };
-    let runtime = env::var_os("XDG_RUNTIME_DIR").ok_or(NO_ANSWER)?;
-    let socket = Path::new(&runtime)
-        .join("hypr")
-        .join(session)
-        .join(".socket.sock");
+/// The window that is active now.
+pub fn target() -> Result<Target, &'static str> {
+    let socket = session().ok_or(NOT_HYPRLAND)?.join(".socket.sock");
     let window = turn_off_shortcuts(&socket)?;
-    Ok(Some(Target {
+    Ok(Target {
         socket,
         window,
         typing: false,
-    }))
+    })
+}
+
+/// The folder of the Hyprland session that the app types into. With two
+/// sessions running, the variables could name one each, and then the checks
+/// would look at the wrong one.
+fn session() -> Option<PathBuf> {
+    let runtime = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?);
+    let signature = env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
+    let folder = fs::canonicalize(runtime.join("hypr").join(signature)).ok()?;
+    let lock = fs::read_to_string(folder.join("hyprland.lock")).ok()?;
+    let theirs = folder.ancestors().nth(2)?.join(lock.lines().nth(1)?);
+    // The variable holds a name or a full path, and `join` takes both.
+    let ours = fs::canonicalize(runtime.join(env::var_os("WAYLAND_DISPLAY")?)).ok()?;
+    (ours == theirs).then_some(folder)
 }
 
 impl Target {
@@ -155,16 +163,13 @@ fn send(socket: &Path, request: &str) -> io::Result<String> {
     // Set before connecting, because connecting to a stuck Hyprland waits too.
     stream.set_write_timeout(Some(REPLY_TIMEOUT))?;
     connect(&stream, &SocketAddrUnix::new(socket)?)?;
+    stream.set_write_timeout(Some(time_left(deadline)?))?;
     stream.write_all(request.as_bytes())?;
 
     let mut reply = Vec::new();
     let mut buffer = [0; 4096];
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
-        }
-        stream.set_read_timeout(Some(left))?;
+        stream.set_read_timeout(Some(time_left(deadline)?))?;
         match stream.read(&mut buffer) {
             Ok(0) => break,
             Ok(count) => reply.extend_from_slice(&buffer[..count]),
@@ -173,4 +178,12 @@ fn send(socket: &Path, request: &str) -> io::Result<String> {
         }
     }
     String::from_utf8(reply).map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+fn time_left(deadline: Instant) -> io::Result<Duration> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(left)
 }

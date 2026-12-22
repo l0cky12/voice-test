@@ -10,7 +10,10 @@ use std::{
     vec::IntoIter,
 };
 
-use crate::{hyprland, pill::Pill};
+use crate::{
+    hyprland::{self, Target},
+    pill::Pill,
+};
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
 
@@ -65,6 +68,7 @@ struct State {
     phase: Phase,
     /// Counts dictations, so an old failure can't hide a newer one's message.
     number: u32,
+    /// What the pill shows.
     current: String,
     texts: Cycle<IntoIter<String>>,
 }
@@ -83,8 +87,13 @@ impl Dictation {
         }
     }
 
-    pub fn phase(&self) -> Phase {
-        self.state().phase
+    /// The phase, and the message when it failed.
+    pub fn status(&self) -> String {
+        let state = self.state();
+        match state.phase {
+            Phase::Failed => format!("failed: {}", state.current),
+            phase => phase.to_string(),
+        }
     }
 
     /// Starts listening, or stops and types what was heard.
@@ -100,28 +109,31 @@ impl Dictation {
         } else {
             let dictation = self.clone();
             let (number, text) = (state.number, state.current.clone());
-            thread::spawn(move || dictation.type_text(number, &text));
+            // Before the reply, so a window switched to after it isn't the target.
+            let target = hyprland::target();
+            thread::spawn(move || dictation.type_text(number, &text, target));
         }
         self.pill.show(phase, &state.current);
         phase
     }
 
-    fn type_text(&self, number: u32, text: &str) {
-        match type_into_active_window(text) {
+    fn type_text(&self, number: u32, text: &str, target: Result<Target, &'static str>) {
+        match type_into(target, text) {
             Ok(()) => self.finish(number, Event::Typed),
             Err(message) => {
-                self.fail(&message.to_string());
+                self.fail(message.to_string());
                 thread::sleep(MESSAGE_TIME);
                 self.finish(number, Event::MessageRead);
             }
         }
     }
 
-    fn fail(&self, message: &str) {
+    fn fail(&self, message: String) {
         let mut state = self.state();
         if let Some(phase) = state.phase.after(Event::TypingFailed) {
             state.phase = phase;
-            self.pill.show(phase, message);
+            state.current = message;
+            self.pill.show(phase, &state.current);
         }
     }
 
@@ -141,13 +153,9 @@ impl Dictation {
     }
 }
 
-/// Types into the window that is active now, and stops if that changes.
-fn type_into_active_window(text: &str) -> Result<(), Box<dyn Error>> {
-    let mut target = hyprland::target()?;
-    typing::type_text(text, || match &mut target {
-        Some(target) => Ok(target.wait_until_ready()?),
-        None => Ok(()),
-    })
+fn type_into(target: Result<Target, &'static str>, text: &str) -> Result<(), Box<dyn Error>> {
+    let mut target = target?;
+    typing::type_text(text, || Ok(target.wait_until_ready()?))
 }
 
 #[cfg(test)]

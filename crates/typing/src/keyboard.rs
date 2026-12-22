@@ -101,7 +101,8 @@ impl VirtualKeyboard {
             self.use_keymap(&chunk.keymap)?;
             let typed = self.type_strokes(&chunk.strokes, &mut before_key);
             self.set_shift(false);
-            self.sync()?;
+            // Not a sync, which never returns if the desktop is stuck.
+            let _ = self.queue.flush();
             sleep(LINGER);
             typed?;
         }
