@@ -24,3 +24,7 @@ Done means: The clip's final text is typed within 1.5 seconds of the end.
 ### 2c. The 1 second rule
 
 Done means: With a recheck slowed on purpose, the app types the live text.
+
+## Decide before starting
+
+If you switch windows while the app is typing, the rest of the text goes to the new window. 500 characters take about 1.5 seconds. Should it stop at the switch, or keep going like a normal keyboard?
