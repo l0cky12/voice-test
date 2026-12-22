@@ -36,6 +36,10 @@ def hyprctl(query):
     return json.loads(output)
 
 
+def active_window():
+    return hyprctl("activewindow").get("address")
+
+
 def pill_on_screen():
     return any(
         layer["namespace"] == NAME and layer["w"] > 0 and layer["h"] > 0
@@ -53,11 +57,13 @@ class App:
         reply = subprocess.run([APP, command], env=self.env, capture_output=True, text=True, timeout=TIMEOUT)
         return reply.stdout.strip()
 
-    def dictate(self):
+    def dictate(self, target):
         """One dictation. Returns whether the pill was on screen for it."""
         if self.ask("toggle") != "listening":
             sys.exit("the app didn't start listening")
         shown = pill_on_screen()
+        if active_window() != target:
+            sys.exit("stopped: the test window isn't the active one, and typing would go elsewhere")
         if self.ask("toggle") != "typing":
             sys.exit("the app didn't start typing")
         shown = shown and pill_on_screen()
@@ -116,7 +122,7 @@ def text_window(backend):
 def check(app, window, active, text):
     """Dictates one text and returns what went wrong."""
     losses = window.ask("clear")["focus_losses"]
-    shown = app.dictate()
+    shown = app.dictate(active)
     after = window.ask("get")
     problems = []
     if after["text"] != text:
@@ -125,7 +131,7 @@ def check(app, window, active, text):
         problems.append("the pill wasn't on screen")
     if after["focus_losses"] != losses or not after["focused"]:
         problems.append("the window lost focus")
-    if hyprctl("activewindow").get("address") != active:
+    if active_window() != active:
         problems.append("the active window changed")
     return problems, after["focus_losses"] - losses
 
@@ -137,7 +143,7 @@ def main():
     with running_app(texts_file) as app:
         for backend in BACKENDS:
             with text_window(backend) as window:
-                active = hyprctl("activewindow")["address"]
+                active = active_window()
                 for number, text in enumerate(texts, 1):
                     problems, losses = check(app, window, active, text)
                     matches += not problems
