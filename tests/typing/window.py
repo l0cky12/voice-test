@@ -30,7 +30,7 @@ def answer(*_):
         "focused": view.has_focus(),
         "focus_losses": focus_losses,
     }
-    print(json.dumps(state), flush=True)
+    print(json.dumps(state) + "\n", end="", flush=True)
     return True
 
 

@@ -37,8 +37,11 @@ def hyprctl(query):
     return json.loads(output)
 
 
-def active_window():
-    return hyprctl("activewindow").get("address")
+def active_window(pid=None):
+    """The active window's address, or None if `pid` is given and doesn't own it."""
+    window = hyprctl("activewindow")
+    if pid in (None, window.get("pid")):
+        return window.get("address")
 
 
 def pill_on_screen():
@@ -97,6 +100,7 @@ def running_app(texts_file):
 class Window:
     def __init__(self, process):
         self.process = process
+        self.address = None
 
     def ask(self, command):
         self.process.stdin.write(command + "\n")
@@ -114,7 +118,10 @@ def text_window(backend):
     process = subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         window = Window(process)
-        wait_for(f"the {backend} window to have focus", lambda: window.ask("get")["focused"])
+        window.address = wait_for(
+            f"the {backend} window to have focus",
+            lambda: window.ask("get")["focused"] and active_window(process.pid),
+        )
         if window.ask("get")["backend"] != BACKENDS[backend]:
             sys.exit(f"the window didn't open with {backend}")
         yield window
@@ -122,10 +129,10 @@ def text_window(backend):
         process.kill()
 
 
-def check(app, window, active, text):
+def check(app, window, text):
     """Dictates one text and returns what went wrong."""
     losses = window.ask("clear")["focus_losses"]
-    shown = app.dictate(active)
+    shown = app.dictate(window.address)
     after = window.ask("get")
     problems = []
     if after["text"] != text:
@@ -134,7 +141,7 @@ def check(app, window, active, text):
         problems.append("the pill wasn't on screen")
     if after["focus_losses"] != losses or not after["focused"]:
         problems.append("the window lost focus")
-    if active_window() != active:
+    if active_window() != window.address:
         problems.append("the active window changed")
     return problems, after["focus_losses"] - losses
 
@@ -146,9 +153,8 @@ def main():
     with running_app(texts_file) as app:
         for backend in BACKENDS:
             with text_window(backend) as window:
-                active = active_window()
                 for number, text in enumerate(texts, 1):
-                    problems, losses = check(app, window, active, text)
+                    problems, losses = check(app, window, text)
                     matches += not problems
                     focus_losses += losses
                     print(f"{backend} {number}: {'; '.join(problems) or 'match'}", flush=True)
