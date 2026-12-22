@@ -18,6 +18,16 @@ from run import HERE, ROOT, TIMEOUT, Window, active_window, hyprctl, running_app
 HOLD_CTRL = ROOT / "target/release/examples/hold"
 TEXT = "The quick brown fox jumps over 13 lazy dogs. " * 40
 
+PANEL_OPEN = "failed: A launcher or panel is open, so typing stopped."
+ERRORS = {
+    None: "failed: No window is active, so nothing was typed.",
+    "lock": "failed: The screen is locked, so typing stopped.",
+    "launcher": PANEL_OPEN,
+    "panel": PANEL_OPEN,
+    "window": "failed: You switched windows, so typing stopped.",
+    "key": "failed: You pressed a key, so typing stopped.",
+}
+
 
 def layer_is_open(kind):
     return f'"test-{kind}"' in json.dumps(hyprctl("layers"))
@@ -50,9 +60,12 @@ def blocker(kind):
 
     try:
         blocked.ask("get")
-        yield open_blocker, lambda: blocked.ask("get")["text"]
-        blocked.ask("close")
-        wait_for(f"the {kind} to close", lambda: not is_open())
+        try:
+            yield open_blocker, lambda: blocked.ask("get")["text"]
+        finally:
+            # Killing it would leave the screen locked.
+            blocked.ask("close")
+            wait_for(f"the {kind} to close", lambda: not is_open())
     finally:
         process.kill()
 
@@ -75,7 +88,7 @@ def blocked_before(app, kind):
         dictate(app)
         status = outcome(app)
         typed, leaked = window.ask("get")["text"], leaked_text()
-    return status == "failed" and not typed and not leaked, typed, leaked
+    return status == ERRORS[kind] and not typed and not leaked, typed, leaked
 
 
 def blocked_partway(app, kind):
@@ -85,14 +98,15 @@ def blocked_partway(app, kind):
         open_it()
         status = outcome(app)
         typed, leaked = window.ask("get")["text"], leaked_text()
-    stopped = typed and typed != TEXT and TEXT.startswith(typed)
-    return status == "failed" and stopped and not leaked, typed, leaked
+    # The check and the letter are two steps, so one letter can slip in between.
+    stopped = typed and TEXT.startswith(typed + leaked) and len(leaked) <= 1 and typed + leaked != TEXT
+    return status == ERRORS[kind] and stopped, typed, leaked
 
 
-def no_window(app, _):
+def no_window(app, kind):
     wait_for("the last window to close", lambda: not active_window())
     dictate(app)
-    return outcome(app) == "failed", "", ""
+    return outcome(app) == ERRORS[kind], "", ""
 
 
 CASES = [
