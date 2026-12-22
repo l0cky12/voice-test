@@ -3357,6 +3357,7 @@ name = "voice-test"
 version = "0.1.0"
 dependencies = [
  "gtk",
+ "rustix",
  "serde_json",
  "tauri",
  "tauri-build",

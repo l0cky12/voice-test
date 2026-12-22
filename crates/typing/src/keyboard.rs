@@ -27,7 +27,7 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
 
 use crate::{
     TypeError,
-    plan::{Chunk, SHIFT, plan},
+    plan::{Chunk, SHIFT, Stroke, plan},
 };
 
 /// Time for apps to load a new keymap before the first key.
@@ -38,7 +38,12 @@ const LINGER: Duration = Duration::from_millis(200);
 
 /// Types `text` into the focused window. Returns once apps have read it all.
 /// Tabs, line breaks and other control characters are typed as spaces.
-pub fn type_text(text: &str) -> Result<(), TypeError> {
+///
+/// Calls `before_key` right before each key, and stops typing if it fails.
+pub fn type_text<E: From<TypeError>>(
+    text: &str,
+    before_key: impl FnMut() -> Result<(), E>,
+) -> Result<(), E> {
     if text.is_empty() {
         return Ok(());
     }
@@ -59,7 +64,7 @@ pub fn type_text(text: &str) -> Result<(), TypeError> {
         queue,
         started: Instant::now(),
     };
-    keyboard.type_chunks(&chunks)
+    keyboard.type_chunks(&chunks, before_key)
 }
 
 fn seat_keymap(seat: &WlSeat, queue: &mut EventQueue<Client>) -> Result<String, TypeError> {
@@ -87,27 +92,42 @@ struct VirtualKeyboard {
 }
 
 impl VirtualKeyboard {
-    fn type_chunks(mut self, chunks: &[Chunk]) -> Result<(), TypeError> {
+    fn type_chunks<E: From<TypeError>>(
+        mut self,
+        chunks: &[Chunk],
+        mut before_key: impl FnMut() -> Result<(), E>,
+    ) -> Result<(), E> {
         for chunk in chunks {
             self.use_keymap(&chunk.keymap)?;
-            let mut shift = false;
-            for stroke in &chunk.strokes {
-                if stroke.shift != shift {
-                    shift = stroke.shift;
-                    self.set_shift(shift);
-                }
-                let time = self.started.elapsed().as_millis() as u32;
-                self.device.key(time, stroke.key, KeyState::Pressed.into());
-                self.device.key(time, stroke.key, KeyState::Released.into());
-                self.sync()?;
-                sleep(KEY_GAP);
-            }
+            let typed = self.type_strokes(&chunk.strokes, &mut before_key);
             self.set_shift(false);
             self.sync()?;
             sleep(LINGER);
+            typed?;
         }
         self.device.destroy();
-        self.sync()
+        Ok(self.sync()?)
+    }
+
+    fn type_strokes<E: From<TypeError>>(
+        &mut self,
+        strokes: &[Stroke],
+        before_key: &mut impl FnMut() -> Result<(), E>,
+    ) -> Result<(), E> {
+        let mut shift = false;
+        for stroke in strokes {
+            before_key()?;
+            if stroke.shift != shift {
+                shift = stroke.shift;
+                self.set_shift(shift);
+            }
+            let time = self.started.elapsed().as_millis() as u32;
+            self.device.key(time, stroke.key, KeyState::Pressed.into());
+            self.device.key(time, stroke.key, KeyState::Released.into());
+            self.sync()?;
+            sleep(KEY_GAP);
+        }
+        Ok(())
     }
 
     fn use_keymap(&mut self, keymap: &str) -> Result<(), TypeError> {

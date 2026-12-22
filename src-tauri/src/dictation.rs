@@ -1,6 +1,7 @@
 //! One dictation, start to finish. Fixed texts stand in for speech.
 
 use std::{
+    error::Error,
     fmt,
     iter::Cycle,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -106,13 +107,10 @@ impl Dictation {
     }
 
     fn type_text(&self, number: u32, text: &str) {
-        let typed = hyprland::prepare_to_type()
-            .map_err(String::from)
-            .and_then(|()| typing::type_text(text).map_err(|error| error.to_string()));
-        match typed {
+        match type_into_active_window(text) {
             Ok(()) => self.finish(number, Event::Typed),
             Err(message) => {
-                self.fail(&message);
+                self.fail(&message.to_string());
                 thread::sleep(MESSAGE_TIME);
                 self.finish(number, Event::MessageRead);
             }
@@ -141,6 +139,15 @@ impl Dictation {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Types into the window that is active now, and stops if that changes.
+fn type_into_active_window(text: &str) -> Result<(), Box<dyn Error>> {
+    let mut target = hyprland::target()?;
+    typing::type_text(text, || match &mut target {
+        Some(target) => Ok(target.wait_until_ready()?),
+        None => Ok(()),
+    })
 }
 
 #[cfg(test)]
