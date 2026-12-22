@@ -1,0 +1,22 @@
+[
+  "QA abc 123",
+  "3:15",
+  "$1,204.50",
+  "Can we move the call to Thursday at 3:15?",
+  "café résumé naïve façade",
+  "Über Straße, größer, Äpfel",
+  "mañana, ¿qué tal? ¡Olé!",
+  "Łódź, Kraków, žluťoučký kůň",
+  "The quick brown fox jumps over the lazy dog.",
+  "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG",
+  "!@#$%^&*()_+-=[]{}|;':\",./<>?`~\\",
+  "user.name+tag@example.com",
+  "https://example.com/a?b=1&c=2#d",
+  "aaaaaaaaaabbbbbbbbbbAAAAAAAAAABBBBBBBBBB",
+  "“Curly quotes,” she said, and it’s 20 °C … €5",
+  "  two leading and two trailing spaces  ",
+  "Привет, как дела? Γειά σου",
+  "日本語のテスト 你好 🙂🚀",
+  "aAbBcCdDeEfFgG1!2@3#4$5%6^7&8*9(0)",
+  "On Monday the team met at 9:05 to review 14 open items, and QA signed off on 3 of them. On Monday the team met at 9:05 to review 14 open items, and QA signed off on 3 of them. On Monday the team met at 9:05 to review 14 open items, and QA signed off on 3 of them. On Monday the team met at 9:05 to review 14 open items, and QA signed off on 3 of them. On Monday the team met at 9:05 to review 14 open items, and QA signed off on 3 of them. On Monday the team met at 9:05 to review 14 open items, End."
+]
