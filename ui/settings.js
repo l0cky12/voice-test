@@ -224,4 +224,4 @@ $("hide-problem").addEventListener("click", () => {
   $("add").focus();
   invoke("hide_problem");
 });
-open("audio");
+open(location.search.slice(1));

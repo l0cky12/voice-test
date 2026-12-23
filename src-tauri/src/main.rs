@@ -81,18 +81,19 @@ fn run(with_settings: bool) -> Result<(), Box<dyn Error>> {
         None => parts.source(),
     };
     app.manage(parts);
+    let dictation = Dictation::new(pill, source);
+    app.manage(dictation.clone());
 
     let handle = app.handle().clone();
     thread::spawn(move || {
         if loaded.recv().is_ok() {
             if with_settings {
-                settings_window::open(&handle);
+                settings_window::open(&handle, None);
             }
-            let dictation = Dictation::new(pill, source);
             instance.serve(|request| match request {
                 Request::Toggle => dictation.toggle().to_string(),
                 Request::Status => dictation.status(),
-                Request::Settings => settings_window::open(&handle).into(),
+                Request::Settings => settings_window::open(&handle, None).into(),
             });
         }
         handle.exit(0);

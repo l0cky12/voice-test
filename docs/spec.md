@@ -50,7 +50,8 @@ Text only, on this computer, deleted after 30 days. It has search, copy, pause, 
 ## Look
 
 - Follow the mockup: the pill, a plain main window with Audio, Models, History and Shortcut, light and dark. Audio isn't in the mockup. It has the microphone, its level, the output device and a sound test.
-- The pill is dark in both modes and never takes keyboard focus.
+- The pill is dark in both modes and never takes keyboard focus. Clicks go through it to the window below, except on a button it shows.
+- With no speech model, the pill shows an "Add a model" button for 8 seconds. It opens the Models page.
 - Bundle the font. Don't load it from the internet.
 - Respect the system's reduced motion setting. Everything works from the keyboard.
 

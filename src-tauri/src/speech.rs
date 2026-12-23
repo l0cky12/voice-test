@@ -49,6 +49,8 @@ const WORDS_AT_END: &str = "Listening. Words appear when you stop.";
 const NO_SOUND: &str = "No sound from the microphone. Is it muted?";
 const LOST: &str = "Microphone unplugged. Stop to type what was heard.";
 const NOTHING_HEARD: &str = "No speech heard";
+/// The pill shows a button that adds one next to this.
+pub const NO_MODEL: &str = "No speech model yet.";
 
 /// What a microphone sends during a dictation. The channel closes at the end.
 pub enum Sound {
@@ -57,10 +59,13 @@ pub enum Sound {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Words {
     pub settled: String,
     pub guess: String,
     pub notice: Option<String>,
+    /// Whether the pill has a button that opens the Models page.
+    pub can_add_model: bool,
 }
 
 #[derive(Clone)]
@@ -201,7 +206,7 @@ impl Speech {
         }
         Some(match models.problem {
             Some(_) => format!("The speech model didn't load. Run: {NAME} settings"),
-            None => format!("No speech model yet. To add one, run: {NAME} settings"),
+            None => NO_MODEL.into(),
         })
     }
 
@@ -359,6 +364,7 @@ impl<'a, Show: FnMut(Words)> Ear<'a, Show> {
             settled: settled.into(),
             guess: guess.into(),
             notice: trouble.or(notice).map(Into::into),
+            ..Words::default()
         };
         if words != self.shown {
             self.shown = words.clone();

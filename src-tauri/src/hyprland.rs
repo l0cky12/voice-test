@@ -62,6 +62,28 @@ fn session() -> Option<PathBuf> {
     (ours == theirs).then_some(folder)
 }
 
+/// Brings one of the app's own windows to the front. Hyprland ignores an app
+/// that asks for this the usual way, unless `misc.focus_on_activate` is on.
+/// Does nothing in other desktops.
+pub fn bring_forward(title: &str) {
+    let Some(folder) = session() else { return };
+    let script = format!(
+        r#"for _, window in ipairs(hl.get_windows()) do
+  if window.pid == {} and window.title == "{title}" then
+    hl.dispatch(hl.dsp.focus({{ window = "address:" .. window.address }}))
+    hl.dispatch(hl.dsp.window.bring_to_top())
+    return "done"
+  end
+end
+return "no such window""#,
+        std::process::id()
+    );
+    match ask(&folder.join(".socket.sock"), &script).as_deref() {
+        Ok("done") | Err(_) => {}
+        Ok(reply) => eprintln!("{NAME}: can't bring {title} forward: {reply}"),
+    }
+}
+
 impl Target {
     /// Returns when the next key is safe to type. Fails if the text could now
     /// go anywhere but the target.

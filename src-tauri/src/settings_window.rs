@@ -23,7 +23,8 @@ use crate::{
     NAME,
     audio::{Audio, Device, Recording},
     changes::Changes,
-    dictation::Source,
+    dictation::{Dictation, Source},
+    hyprland, pill,
     settings::{ChosenDevice, ModelFile, Store},
     speech::{DEAD_LEVEL, DEAD_TIME, Sound, Speech},
 };
@@ -110,13 +111,17 @@ pub fn commands() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         use_model,
         remove_model,
         hide_problem,
+        pill::set_button,
+        add_model_from_pill,
     ]
 }
 
-pub fn open(app: &AppHandle) -> &'static str {
+/// Opens the window, or brings it to the front, on the given page of
+/// `ui/settings.html`.
+pub fn open(app: &AppHandle, page: Option<&str>) -> &'static str {
     let opened = match app.get_webview_window(LABEL) {
-        Some(window) => window.set_focus(),
-        None => create(app),
+        Some(window) => bring_forward(&window, page),
+        None => create(app, page.unwrap_or("audio")),
     };
     match opened {
         Ok(()) => "opening settings",
@@ -127,9 +132,23 @@ pub fn open(app: &AppHandle) -> &'static str {
     }
 }
 
-fn create(app: &AppHandle) -> tauri::Result<()> {
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
-        .title(format!("{NAME} settings"))
+fn title() -> String {
+    format!("{NAME} settings")
+}
+
+fn bring_forward(window: &WebviewWindow, page: Option<&str>) -> tauri::Result<()> {
+    if let Some(page) = page {
+        window.eval(format!("open('{page}')"))?;
+    }
+    window.set_focus()?;
+    hyprland::bring_forward(&title());
+    Ok(())
+}
+
+fn create(app: &AppHandle, page: &str) -> tauri::Result<()> {
+    let address = format!("settings.html?{page}");
+    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(address.into()))
+        .title(title())
         .inner_size(SIZE.0, SIZE.1)
         .min_inner_size(SMALLEST_SIZE.0, SMALLEST_SIZE.1)
         // Tauri serves the app's pages once per folder. The incognito pill uses up the default one.
@@ -447,6 +466,13 @@ fn remove_model(parts: State<Parts>, path: PathBuf) -> Result<(), String> {
             settings.model = None;
         }
     })
+}
+
+/// The pill's button.
+#[tauri::command(async)]
+fn add_model_from_pill(app: AppHandle, dictation: State<Dictation>) {
+    dictation.dismiss();
+    open(&app, Some("models"));
 }
 
 #[tauri::command]

@@ -1,5 +1,9 @@
+const { invoke } = window.__TAURI__.core;
+
 // The app calls this each time the pill changes.
-function show(phase, { settled, guess, notice }) {
+function show(phase, { settled, guess, notice, canAddModel }) {
+  document.getElementById("add-model").hidden = !canAddModel;
+  placeButton();
   document.getElementById("pill").className = `pill ${phase}`;
   const line = document.getElementById("words");
   line.parentElement.classList.toggle("notice", Boolean(notice));
@@ -24,3 +28,24 @@ function show(phase, { settled, guess, notice }) {
     span.style.visibility = span.getBoundingClientRect().left < edge ? "hidden" : "";
   }
 }
+
+let placed = "null";
+/** Tells the app where the button is, so that only the button takes clicks. */
+function placeButton() {
+  const box = document.getElementById("add-model").getBoundingClientRect();
+  const button = box.width ? {
+    x: box.x / innerWidth,
+    y: box.y / innerHeight,
+    width: box.width / innerWidth,
+    height: box.height / innerHeight,
+  } : null;
+  const place = JSON.stringify(button);
+  if (place === placed) return;
+  placed = place;
+  invoke("set_button", { button });
+}
+
+addEventListener("resize", placeButton);
+addEventListener("DOMContentLoaded", () => {
+  document.getElementById("add-model").addEventListener("click", () => invoke("add_model_from_pill"));
+});

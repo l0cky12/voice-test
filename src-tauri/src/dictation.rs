@@ -15,10 +15,12 @@ use crate::{
     hyprland::{self, Target},
     pill::Pill,
     settings::Store,
-    speech::{Speech, Words},
+    speech::{NO_MODEL, Speech, Words},
 };
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
+/// Long enough to reach the button with the mouse.
+const BUTTON_TIME: Duration = Duration::from_secs(8);
 const WORKING: &str = "Turning speech into text…";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -218,17 +220,29 @@ impl Dictation {
         if let Some(phase) = state.phase.after(Event::Failed) {
             state.phase = phase;
             state.recording = None;
+            let can_add_model = message == NO_MODEL;
             state.words = Words {
                 notice: Some(message),
+                can_add_model,
                 ..Words::default()
             };
             self.pill.show(phase, &state.words);
             let (this, number) = (self.clone(), state.number);
             thread::spawn(move || {
-                thread::sleep(MESSAGE_TIME);
+                thread::sleep(if can_add_model {
+                    BUTTON_TIME
+                } else {
+                    MESSAGE_TIME
+                });
                 this.finish(number, Event::MessageRead);
             });
         }
+    }
+
+    /// Hides a failure's message before its time is up.
+    pub fn dismiss(&self) {
+        let number = self.state().number;
+        self.finish(number, Event::MessageRead);
     }
 
     fn finish(&self, number: u32, event: Event) {
