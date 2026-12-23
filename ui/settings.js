@@ -124,15 +124,15 @@ function modelRow(model, busy) {
   } else {
     actions.append(
       modelButton(model.bytes === null ? "Try again" : "Use", model, busy, () => run("use_model", { path: model.path })),
-      modelButton("Remove from list", model, false, () => run("remove_model", { path: model.path })),
+      modelButton("Remove from list", model, false, () => run("remove_model", { path: model.path }), "btn quiet"),
     );
   }
   row.append(text, actions);
   return row;
 }
 
-function modelButton(label, model, busy, action) {
-  const button = element("button", label, { type: "button", className: "btn" });
+function modelButton(label, model, busy, action, className = "btn") {
+  const button = element("button", label, { type: "button", className });
   button.dataset.key = `${model.path} ${label}`;
   button.setAttribute("aria-label", `${label}: ${model.name}`);
   button.setAttribute("aria-disabled", busy);
