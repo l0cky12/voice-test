@@ -68,6 +68,8 @@ The first column is high for two reasons. The owner changed the last sentence wh
 
 The second column also forgives three mistakes the app made: "$350 posters" for "350 posters", "1,204.50" without its dollar sign, and "extension29" without a space. The app typed the same text in 3 of 3 runs, 1.15 to 1.19 seconds after the end.
 
+The owner then dictated a 12 word sentence of their own and confirmed the typed text on the first try. It was typed 0.59 seconds after they pressed Stop.
+
 ### Processor or graphics card
 
 A 23 second clip, 5 runs each, alternating. Middle value in milliseconds, with the range in brackets.
