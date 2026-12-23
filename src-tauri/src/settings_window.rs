@@ -419,12 +419,13 @@ fn add_model(window: WebviewWindow, parts: State<Parts>) -> Result<(), String> {
         everything.set_name(Some("All files"));
         everything.add_pattern("*");
         dialog.add_filter(everything);
-        let answer = dialog.run();
-        let _ = picked.send(
-            dialog
-                .filename()
-                .filter(|_| answer == gtk::ResponseType::Accept),
-        );
+        dialog.set_modal(true);
+        // The dialog's own `run` would freeze the pill and this window while it's open.
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let answer = dialog.run_future().await;
+            let accepted = answer == gtk::ResponseType::Accept;
+            let _ = picked.send(dialog.filename().filter(|_| accepted));
+        });
     });
     asked.map_err(|error| format!("Can't open the file picker: {error}"))?;
     match answer.recv() {
