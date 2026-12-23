@@ -1,9 +1,11 @@
+mod audio;
 mod changes;
 mod control;
 mod dictation;
 mod hyprland;
 mod layer_shell;
 mod pill;
+mod settings;
 mod speech;
 
 use std::{env, error::Error, fs::File, path::PathBuf, process::ExitCode, thread};
