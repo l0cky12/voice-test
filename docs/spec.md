@@ -102,7 +102,7 @@ For live words, see `bindings/rust/transcribe-cpp/examples/streaming.rs` in [tra
 
 Arch Linux, Hyprland 0.57, PipeWire, Ryzen 9 5900X, 62 GB RAM, RTX 3070 8 GB and a second AMD card.
 
-Super+R runs the current dictation script, `~/.config/hypr/scripts/voice-dictation`. Leave that script, its shortcut and the rest of `~/.config/hypr` alone until the owner says otherwise. Use a different shortcut while building. The finished app must spot a shortcut that's taken and ask before taking it over.
+Super+R is set to run this app's installed copy, `~/.local/bin/voice-test toggle`. It falls back to the owner's older script, `~/.config/hypr/scripts/voice-dictation`, when that copy isn't there. `voice-test.service` starts the app at login. Rebuilding doesn't update the installed copy. Leave the older script and the rest of `~/.config/hypr` alone. The finished app must spot a shortcut that's taken and ask before taking it over.
 
 ## Steps
 
