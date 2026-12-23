@@ -27,6 +27,7 @@ Known limits:
 - If the model stops partway through a very long dictation, the app shows an error and doesn't type the part it had.
 - The first dictation after a graphics driver update is slower to get ready, because the driver prepares the model again. That took about 5 seconds on the RTX 3070.
 - While all 24 processor threads were busy, live words on the RTX 3070 lagged by up to 0.7 seconds more. On the processor alone, the words didn't keep up at all.
+- Live words can lose a dollar sign, the space before a number or the last full stop. The same model got these right when it read the whole recording at once, so the recheck in 2b could fix them.
 - One test run on the RTX 3070 crashed inside NVIDIA's driver while three copies of the model ran at once. It didn't happen with one copy.
 
 ### 2b. Recheck
@@ -53,6 +54,19 @@ Four LibriSpeech clips, 197 words, compared with their published transcripts. Th
 | `whisper-cli`, medium | 2 (1.0%) |
 
 Every model missed the same rare name, "Kaffar". These are clear recordings of people reading books, so expect more wrong words in everyday speech.
+
+On 2026-12-23 the owner read a 30 second script with made-up names, times and amounts into a FIFINE desk microphone. The recording was kept in memory and then deleted.
+
+| | Wrong against the script, 63 words | Wrong against the spoken words, 59 words |
+|---|---|---|
+| The app, with Parakeet | 17 (27%) | 3 (5%) |
+| `whisper-cli`, base.en | 15 (24%) | 4 (7%) |
+| `whisper-cli`, small.en | 26 (41%) | 3 (5%) |
+| `whisper-cli`, medium | 11 (17%) | 3 (5%) |
+
+The first column is high for two reasons. The owner changed the last sentence while reading, and all four transcripts agree on the change. The models also write numbers in different ways, such as "315" for "3:15" or "eight zero six seven" for "8067". The second column uses the words all four transcripts agree on, ignores "um", and treats those ways of writing a number as equal. Nobody checked those words by listening. All four models misspelled the made-up name "Priya Nakamura".
+
+The second column also forgives three mistakes the app made: "$350 posters" for "350 posters", "1,204.50" without its dollar sign, and "extension29" without a space. The app typed the same text in 3 of 3 runs, 1.15 to 1.19 seconds after the end.
 
 ### Processor or graphics card
 
