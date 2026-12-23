@@ -21,7 +21,7 @@ Status: built. `python3 tests/speech/run.py` plays a 23 second LibriSpeech clip 
 
 Known limits:
 
-- The pill's "Add a model" button works only with the mouse, because the pill never takes keyboard focus. From the keyboard, run `voice-test settings` or open it from the app launcher.
+- The pill's "Add a model" and "Open Models" buttons work only with the mouse, because the pill never takes keyboard focus. From the keyboard, run `voice-test settings` or open it from the app launcher.
 - Quiet speech under a loud fan can count as silence. The app then says "No speech heard" and types nothing.
 - A microphone that sends complete silence between words, such as one with a noise gate, is reported as maybe muted if nobody speaks.
 - The typing takes about 3 ms per letter, so a dictation much longer than the clip takes longer than 1.5 seconds to type.

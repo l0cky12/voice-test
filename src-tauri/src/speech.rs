@@ -49,8 +49,9 @@ const WORDS_AT_END: &str = "Listening. Words appear when you stop.";
 const NO_SOUND: &str = "No sound from the microphone. Is it muted?";
 const LOST: &str = "Microphone unplugged. Stop to type what was heard.";
 const NOTHING_HEARD: &str = "No speech heard";
-/// The pill shows a button that adds one next to this.
+// The pill shows a button that opens the Models page next to these two.
 pub const NO_MODEL: &str = "No speech model yet.";
+pub const NOT_LOADED: &str = "The speech model didn't load.";
 
 /// What a microphone sends during a dictation. The channel closes at the end.
 pub enum Sound {
@@ -64,8 +65,8 @@ pub struct Words {
     pub settled: String,
     pub guess: String,
     pub notice: Option<String>,
-    /// Whether the pill has a button that opens the Models page.
-    pub can_add_model: bool,
+    /// The label of a button that opens the Models page.
+    pub button: Option<&'static str>,
 }
 
 #[derive(Clone)]
@@ -204,10 +205,12 @@ impl Speech {
         if models.in_use.is_some() || models.loading.is_some() {
             return None;
         }
-        Some(match models.problem {
-            Some(_) => format!("The speech model didn't load. Run: {NAME} settings"),
-            None => NO_MODEL.into(),
-        })
+        let why = if models.problem.is_some() {
+            NOT_LOADED
+        } else {
+            NO_MODEL
+        };
+        Some(why.into())
     }
 
     fn lock(&self) -> MutexGuard<'_, Models> {

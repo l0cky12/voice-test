@@ -15,7 +15,7 @@ use crate::{
     hyprland::{self, Target},
     pill::Pill,
     settings::Store,
-    speech::{NO_MODEL, Speech, Words},
+    speech::{NO_MODEL, NOT_LOADED, Speech, Words},
 };
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
@@ -220,16 +220,20 @@ impl Dictation {
         if let Some(phase) = state.phase.after(Event::Failed) {
             state.phase = phase;
             state.recording = None;
-            let can_add_model = message == NO_MODEL;
+            let button = match message.as_str() {
+                NO_MODEL => Some("Add a model"),
+                NOT_LOADED => Some("Open Models"),
+                _ => None,
+            };
             state.words = Words {
                 notice: Some(message),
-                can_add_model,
+                button,
                 ..Words::default()
             };
             self.pill.show(phase, &state.words);
             let (this, number) = (self.clone(), state.number);
             thread::spawn(move || {
-                thread::sleep(if can_add_model {
+                thread::sleep(if button.is_some() {
                     BUTTON_TIME
                 } else {
                     MESSAGE_TIME

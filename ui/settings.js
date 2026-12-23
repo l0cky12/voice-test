@@ -161,6 +161,7 @@ function drawModels() {
     if (problem) {
       const still = problem.stillUsing ? ` Still using ${problem.stillUsing}.` : "";
       $("problem").firstElementChild.textContent = `${problem.name} didn't load. ${problem.reason}${still}`;
+      $("problem").scrollIntoView({ block: "nearest" });
     }
   }
 }
@@ -179,6 +180,7 @@ async function run(command, details) {
   } catch (error) {
     $("problem").hidden = false;
     $("problem").firstElementChild.textContent = error;
+    $("problem").scrollIntoView({ block: "nearest" });
     delete drawn.problem;
   }
 }

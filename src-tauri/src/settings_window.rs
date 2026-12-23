@@ -112,7 +112,7 @@ pub fn commands() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_model,
         hide_problem,
         pill::set_button,
-        add_model_from_pill,
+        open_models,
     ]
 }
 
@@ -470,7 +470,7 @@ fn remove_model(parts: State<Parts>, path: PathBuf) -> Result<(), String> {
 
 /// The pill's button.
 #[tauri::command(async)]
-fn add_model_from_pill(app: AppHandle, dictation: State<Dictation>) {
+fn open_models(app: AppHandle, dictation: State<Dictation>) {
     dictation.dismiss();
     open(&app, Some("models"));
 }

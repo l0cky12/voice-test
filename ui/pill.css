@@ -58,7 +58,16 @@ body {
 .words > span { margin-right: auto; flex: none; }
 .words span span { color: #94a2a1; white-space: pre; transition: color .3s; }
 .words span .ok { color: #f3f7f6; }
-.notice > span { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: #f3f7f6; }
+.notice > span {
+  flex: 0 1 auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 1.3;
+  color: #f3f7f6;
+}
 
 button {
   flex: none;
@@ -74,5 +83,6 @@ button:hover { filter: brightness(1.08); }
 
 @media (prefers-reduced-motion: reduce) {
   .listening .wave i { animation: none; }
+  .listening .words > span:empty::before { content: "Listening…"; }
   .words span span { transition: none; }
 }
