@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Settings</title>
+<link rel="stylesheet" href="settings.css">
+<script src="settings.js" defer></script>
+</head>
+<body>
+<nav aria-label="Settings">
+<button type="button" data-page="audio" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>Audio</button>
+<button type="button" data-page="models"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Models</button>
+</nav>
+
+<main>
+<section id="audio" aria-labelledby="audio-title">
+<h1 id="audio-title">Audio</h1>
+<p class="sub">Changes apply to your next dictation.</p>
+
+<div class="row">
+<label for="microphone">Microphone</label>
+<select id="microphone"></select>
+<div class="meter" id="meter" role="meter" aria-label="Microphone level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+<p class="note" id="microphone-note" role="status"></p>
+</div>
+
+<div class="row">
+<label for="output">Output device</label>
+<select id="output"></select>
+<p class="note" id="output-note" role="status"></p>
+</div>
+
+<div class="row test">
+<div>
+<h2>Sound test</h2>
+<p class="note" id="test-note" role="status"></p>
+</div>
+<button type="button" class="btn" id="test">Start test</button>
+</div>
+</section>
+
+<section id="models" aria-labelledby="models-title" hidden>
+<h1 id="models-title">Models</h1>
+<p class="sub">The speech model turns what you say into text, on this computer.</p>
+<div class="problem" id="problem" role="alert" hidden>
+<p></p>
+<button type="button" class="btn" id="hide-problem">Dismiss</button>
+</div>
+<ul id="model-list"></ul>
+<p class="note" id="loading" role="status"></p>
+<div class="add">
+<button type="button" class="btn" id="add">Add a model file</button>
+<p class="note">Choose a GGUF speech model on this computer.</p>
+</div>
+</section>
+</main>
+</body>
+</html>

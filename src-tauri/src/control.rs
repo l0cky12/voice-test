@@ -17,6 +17,7 @@ const CLIENT_TIMEOUT: Duration = Duration::from_secs(1);
 pub enum Request {
     Toggle,
     Status,
+    Settings,
 }
 
 enum Command {
@@ -29,16 +30,21 @@ impl Command {
         match word {
             "toggle" => Some(Self::Request(Request::Toggle)),
             "status" => Some(Self::Request(Request::Status)),
+            "settings" => Some(Self::Request(Request::Settings)),
             "quit" => Some(Self::Quit),
             _ => None,
         }
     }
 }
 
+pub fn is_running(runtime_dir: &Path) -> bool {
+    UnixStream::connect(socket_path(runtime_dir)).is_ok()
+}
+
 /// Sends a command to the running app and returns its reply.
 pub fn send(runtime_dir: &Path, command: &str) -> Result<String, String> {
     if Command::parse(command).is_none() {
-        return Err("unknown command. Use toggle, status or quit".into());
+        return Err("unknown command. Use toggle, status, settings or quit".into());
     }
     let mut stream = UnixStream::connect(socket_path(runtime_dir))
         .map_err(|_| format!("not running. Start {NAME} first"))?;
@@ -113,6 +119,7 @@ mod tests {
             instance.serve(|request| match request {
                 Request::Toggle => "listening",
                 Request::Status => "idle",
+                Request::Settings => "opening settings",
             })
         });
         assert_eq!(send(dir.path(), "toggle"), Ok("listening".into()));

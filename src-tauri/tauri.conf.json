@@ -3,8 +3,12 @@
   "identifier": "local.dictation",
   "build": { "frontendDist": "../ui" },
   "app": {
+    "withGlobalTauri": true,
     "windows": [],
-    "security": { "csp": "default-src 'self'" }
+    "security": { "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost" }
   },
-  "bundle": { "icon": ["icons/icon.png"] }
+  "bundle": {
+    "icon": ["icons/icon.png"],
+    "resources": ["models/silero-vad.gguf", "models/silero-vad.LICENSE"]
+  }
 }

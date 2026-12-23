@@ -20,6 +20,7 @@ ROOT = HERE.parent.parent
 NAME = tomllib.loads((ROOT / "src-tauri/Cargo.toml").read_text())["package"]["name"]
 APP = ROOT / "target/release" / NAME
 BACKENDS = {"wayland": "GdkWaylandDisplay", "x11": "X11Display"}
+TEXTS = f"{NAME.upper().replace('-', '_')}_TEXTS"
 TIMEOUT = 15
 
 
@@ -76,16 +77,17 @@ class App:
 
 
 @contextmanager
-def running_app(texts_file):
-    """Starts a copy with its own socket, so other running copies don't matter."""
+def running_app(**extra):
+    """Starts a copy with its own socket and settings, so other running copies don't matter."""
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     with tempfile.TemporaryDirectory() as directory:
         (Path(directory) / "hypr").symlink_to(runtime / "hypr")
         env = os.environ | {
             "XDG_RUNTIME_DIR": directory,
+            "XDG_CONFIG_HOME": directory,
+            "XDG_DATA_HOME": directory,
             "WAYLAND_DISPLAY": str(runtime / os.environ["WAYLAND_DISPLAY"]),
-            f"{NAME.upper().replace('-', '_')}_TEXTS": str(texts_file.resolve()),
-        }
+        } | extra
         process = subprocess.Popen([APP], env=env)
         try:
             app = App(env)
@@ -150,7 +152,7 @@ def main():
     texts_file = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "texts.json"
     texts = json.loads(texts_file.read_text())
     matches = focus_losses = 0
-    with running_app(texts_file) as app:
+    with running_app(**{TEXTS: str(texts_file.resolve())}) as app:
         for backend in BACKENDS:
             with text_window(backend) as window:
                 for number, text in enumerate(texts, 1):

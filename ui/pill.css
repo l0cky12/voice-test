@@ -54,8 +54,12 @@ body {
   white-space: nowrap;
   font-size: 15px;
 }
-.words > span { margin-right: auto; flex: none; color: #f3f7f6; }
+.words > span { margin-right: auto; flex: none; }
+.words span span { color: #94a2a1; white-space: pre; transition: color .3s; }
+.words span .ok { color: #f3f7f6; }
+.notice > span { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: #f3f7f6; }
 
 @media (prefers-reduced-motion: reduce) {
   .listening .wave i { animation: none; }
+  .words span span { transition: none; }
 }

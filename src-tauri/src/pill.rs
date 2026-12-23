@@ -3,9 +3,10 @@
 use std::sync::mpsc::{Receiver, channel};
 
 use gtk::{cairo::Region, prelude::*};
+use serde_json::json;
 use tauri::{App, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::PageLoadEvent};
 
-use crate::{NAME, dictation::Phase, layer_shell};
+use crate::{NAME, dictation::Phase, layer_shell, speech::Words};
 
 /// The pill is 54 tall and sits 40 above the screen edge. The rest is room for
 /// its shadow. See `ui/pill.css`.
@@ -46,8 +47,8 @@ impl Pill {
         Ok((Self { window }, on_loaded))
     }
 
-    pub fn show(&self, phase: Phase, words: &str) {
-        let words = serde_json::Value::from(words);
+    pub fn show(&self, phase: Phase, words: &Words) {
+        let words = json!(words);
         self.report(self.window.eval(format!("show('{phase}', {words})")));
         self.report(self.window.show());
     }
