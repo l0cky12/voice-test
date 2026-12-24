@@ -1,0 +1,515 @@
+//! Turns sound into words. Sound and words stay in memory.
+
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        mpsc::{Receiver, RecvTimeoutError},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+
+use serde::Serialize;
+use transcribe_cpp::{
+    Backend, Error, ExtSlot, Model, ModelOptions, ParakeetBufferedStreamOptions, Role, RunOptions,
+    Session, Stream, StreamExtension, StreamOptions, VadSession, VadSessionOptions,
+    sys::TRANSCRIBE_EXT_KIND_PARAKEET_BUFFERED_STREAM,
+};
+
+use crate::{NAME, changes::Changes};
+
+/// Samples per second that the models take.
+pub const RATE: u32 = 16_000;
+
+/// Parakeet's live words come from windows of this much sound. Of the 11 sizes
+/// measured, this had the shortest delay among those with the fewest wrong words.
+const PARAKEET_WINDOW: ParakeetBufferedStreamOptions = ParakeetBufferedStreamOptions {
+    left_ms: Some(5600),
+    chunk_ms: Some(320),
+    right_ms: Some(320),
+};
+
+const SPEECH_STARTS: f32 = 0.5;
+const SPEECH_GOES_ON: f32 = 0.35;
+/// 32 ms frames. A shorter stretch is a click or a knock.
+const SHORTEST_SPEECH: u32 = 6;
+
+/// A live microphone always gives a little noise, so this is a muted one.
+pub const DEAD_LEVEL: f32 = 1e-5;
+pub const DEAD_TIME: Duration = Duration::from_secs(2);
+const FIRST_SOUND_TIME: Duration = Duration::from_secs(3);
+const POLL: Duration = Duration::from_millis(100);
+
+const LOADING: &str = "Loading the speech model. Keep talking.";
+const STILL_LOADING: &str = "Loading the speech model. Then your words are typed.";
+const WORDS_AT_END: &str = "Listening. Words appear when you stop.";
+const NO_SOUND: &str = "No sound from the microphone. Is it muted?";
+const LOST: &str = "Microphone unplugged. Stop to type what was heard.";
+const NOTHING_HEARD: &str = "No speech heard";
+// The pill shows a button that opens the Models page next to these two.
+pub const NO_MODEL: &str = "No speech model yet.";
+pub const NOT_LOADED: &str = "The speech model didn't load.";
+
+/// What a microphone sends during a dictation. The channel closes at the end.
+pub enum Sound {
+    Samples(Vec<f32>),
+    Lost(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Words {
+    pub settled: String,
+    pub guess: String,
+    pub notice: Option<String>,
+    /// The label of a button that opens the Models page.
+    pub button: Option<&'static str>,
+}
+
+#[derive(Clone)]
+pub struct Loaded {
+    pub path: PathBuf,
+    pub live: bool,
+    model: Model,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub path: PathBuf,
+    pub reason: String,
+}
+
+#[derive(Clone, Default)]
+pub struct Models {
+    pub in_use: Option<Loaded>,
+    pub loading: Option<PathBuf>,
+    pub problem: Option<Problem>,
+}
+
+pub struct Speech {
+    detector: Model,
+    models: Mutex<Models>,
+    changes: Changes,
+}
+
+impl Speech {
+    pub fn new(detector: &Path, changes: Changes) -> Result<Self, String> {
+        transcribe_cpp::disable_logging();
+        let options = ModelOptions {
+            backend: Backend::Cpu,
+            ..Default::default()
+        };
+        let detector = Model::load_with(detector, &options)
+            .map_err(|error| format!("can't load {}: {error}", detector.display()))?;
+        Ok(Self {
+            detector,
+            models: Mutex::default(),
+            changes,
+        })
+    }
+
+    pub fn models(&self) -> Models {
+        self.lock().clone()
+    }
+
+    /// Marks a model as loading. Only one can load at a time, so this is false
+    /// while another one is.
+    pub fn start_loading(&self, path: &Path) -> bool {
+        let mut models = self.lock();
+        if models.loading.is_some() {
+            return false;
+        }
+        models.loading = Some(path.into());
+        models.problem = None;
+        drop(models);
+        self.changes.notify();
+        true
+    }
+
+    /// Loads the model that `start_loading` marked. The next dictation uses it.
+    /// When it can't be loaded, the old one stays.
+    pub fn load(&self, path: &Path) -> Option<Loaded> {
+        let loaded = load(path);
+        let mut models = self.lock();
+        models.loading = None;
+        let result = match loaded {
+            Ok(loaded) => {
+                models.in_use = Some(loaded.clone());
+                Some(loaded)
+            }
+            Err(reason) => {
+                models.problem = Some(Problem {
+                    path: path.into(),
+                    reason,
+                });
+                None
+            }
+        };
+        drop(models);
+        self.changes.notify();
+        result
+    }
+
+    pub fn forget_problem(&self) {
+        self.lock().problem = None;
+        self.changes.notify();
+    }
+
+    /// Follows one dictation until `sounds` closes, then returns its text.
+    pub fn transcribe(
+        &self,
+        sounds: &Receiver<Sound>,
+        show: impl FnMut(Words),
+    ) -> Result<String, String> {
+        // Measured on 10 s of sound: 18 ms on one thread, 2.2 s on the default.
+        let options = VadSessionOptions { n_threads: 1 };
+        let detector = self.detector.vad_session_with(&options).map_err(explain)?;
+        let mut ear = Ear::new(sounds, detector, show);
+        let Loaded { model, live, .. } = self.model_for(&mut ear)?;
+        let mut session = model.session().map_err(explain)?;
+        let text = if live {
+            live_text(&model, &mut session, &mut ear)?
+        } else {
+            whole_text(&mut session, &mut ear)?
+        };
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            return Err(ear.nothing_heard().into());
+        }
+        Ok(text)
+    }
+
+    fn model_for(&self, ear: &mut Ear<impl FnMut(Words)>) -> Result<Loaded, String> {
+        loop {
+            let models = self.models();
+            if let Some(loaded) = models.in_use {
+                return Ok(loaded);
+            }
+            if models.loading.is_none() {
+                return Err(self.why_not_ready().unwrap_or_default());
+            }
+            if ear.listen()? {
+                ear.show("", "", Some(LOADING));
+            } else {
+                ear.show("", "", Some(STILL_LOADING));
+                thread::sleep(POLL);
+            }
+        }
+    }
+
+    pub fn why_not_ready(&self) -> Option<String> {
+        let models = self.models();
+        if models.in_use.is_some() || models.loading.is_some() {
+            return None;
+        }
+        let why = if models.problem.is_some() {
+            NOT_LOADED
+        } else {
+            NO_MODEL
+        };
+        Some(why.into())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Models> {
+        self.models.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn live_text(
+    model: &Model,
+    session: &mut Session,
+    ear: &mut Ear<impl FnMut(Words)>,
+) -> Result<String, String> {
+    let mut stream = open_stream(model, session).map_err(explain)?;
+    loop {
+        let more = ear.listen()?;
+        let sound = std::mem::take(&mut ear.unread);
+        if !sound.is_empty() {
+            stream.feed(&sound).map_err(explain)?;
+        }
+        if !more {
+            break;
+        }
+        let text = stream.text();
+        ear.show(&text.committed, &text.tentative, None);
+    }
+    if !ear.heard {
+        return Ok(String::new());
+    }
+    stream.finalize().map_err(explain)?;
+    Ok(stream.text().full)
+}
+
+fn whole_text(session: &mut Session, ear: &mut Ear<impl FnMut(Words)>) -> Result<String, String> {
+    loop {
+        ear.show("", "", Some(WORDS_AT_END));
+        if !ear.listen()? {
+            break;
+        }
+    }
+    if !ear.heard {
+        return Ok(String::new());
+    }
+    let sound = std::mem::take(&mut ear.unread);
+    session
+        .run(&sound, &RunOptions::default())
+        .map(|transcript| transcript.text)
+        .map_err(explain)
+}
+
+fn open_stream<'a>(model: &Model, session: &'a mut Session) -> Result<Stream<'a>, Error> {
+    let family = model
+        .accepts_ext(
+            ExtSlot::Stream,
+            TRANSCRIBE_EXT_KIND_PARAKEET_BUFFERED_STREAM,
+        )
+        .then_some(StreamExtension::ParakeetBuffered(PARAKEET_WINDOW));
+    let options = StreamOptions {
+        family,
+        ..Default::default()
+    };
+    session.stream(&RunOptions::default(), &options)
+}
+
+struct Ear<'a, Show> {
+    sounds: &'a Receiver<Sound>,
+    show: Show,
+    shown: Words,
+    unread: Vec<f32>,
+    detector: VadSession,
+    stretch: Stretch,
+    heard: bool,
+    lost: bool,
+    ended: bool,
+    started: Instant,
+    alive: Option<Instant>,
+    any_samples: bool,
+}
+
+impl<'a, Show: FnMut(Words)> Ear<'a, Show> {
+    fn new(sounds: &'a Receiver<Sound>, detector: VadSession, show: Show) -> Self {
+        Self {
+            sounds,
+            show,
+            shown: Words::default(),
+            unread: Vec::new(),
+            detector,
+            stretch: Stretch::default(),
+            heard: false,
+            lost: false,
+            ended: false,
+            started: Instant::now(),
+            alive: None,
+            any_samples: false,
+        }
+    }
+
+    fn listen(&mut self) -> Result<bool, String> {
+        if self.ended {
+            return Ok(false);
+        }
+        let mut next = self.sounds.recv_timeout(POLL);
+        loop {
+            match next {
+                Ok(Sound::Samples(samples)) => self.take_in(samples)?,
+                Ok(Sound::Lost(reason)) if !self.heard => return Err(reason),
+                Ok(Sound::Lost(_)) => self.lost = true,
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => {
+                    let last = self.detector.stream_flush().map_err(explain)?;
+                    self.notice_speech(&last.probs);
+                    self.ended = true;
+                    return Ok(false);
+                }
+            }
+            next = self.sounds.recv_timeout(Duration::ZERO);
+        }
+        if !self.any_samples && self.started.elapsed() > FIRST_SOUND_TIME {
+            return Err("The microphone isn't sending any sound".into());
+        }
+        Ok(true)
+    }
+
+    fn take_in(&mut self, samples: Vec<f32>) -> Result<(), String> {
+        self.any_samples = true;
+        if samples.iter().any(|sample| sample.abs() > DEAD_LEVEL) {
+            self.alive = Some(Instant::now());
+        }
+        let found = self.detector.stream_feed(&samples).map_err(explain)?;
+        self.notice_speech(&found.probs);
+        self.unread.extend(samples);
+        Ok(())
+    }
+
+    fn notice_speech(&mut self, probabilities: &[f32]) {
+        for probability in probabilities {
+            self.heard |= self.stretch.add(*probability);
+        }
+    }
+
+    fn show(&mut self, settled: &str, guess: &str, notice: Option<&'static str>) {
+        let trouble = if self.ended {
+            None
+        } else if self.lost {
+            Some(LOST)
+        } else {
+            self.is_dead().then_some(NO_SOUND)
+        };
+        let (settled, guess) = if self.heard {
+            (settled, guess)
+        } else {
+            ("", "")
+        };
+        let words = Words {
+            settled: settled.into(),
+            guess: guess.into(),
+            notice: trouble.or(notice).map(Into::into),
+            ..Words::default()
+        };
+        if words != self.shown {
+            self.shown = words.clone();
+            (self.show)(words);
+        }
+    }
+
+    fn is_dead(&self) -> bool {
+        self.alive.unwrap_or(self.started).elapsed() > DEAD_TIME
+    }
+
+    fn nothing_heard(&self) -> &'static str {
+        if self.alive.is_none() {
+            NO_SOUND
+        } else {
+            NOTHING_HEARD
+        }
+    }
+}
+
+#[derive(Default)]
+struct Stretch {
+    frames: u32,
+}
+
+impl Stretch {
+    fn add(&mut self, probability: f32) -> bool {
+        let speech = if self.frames == 0 {
+            SPEECH_STARTS
+        } else {
+            SPEECH_GOES_ON
+        };
+        self.frames = if probability >= speech {
+            self.frames + 1
+        } else {
+            0
+        };
+        self.frames >= SHORTEST_SPEECH
+    }
+}
+
+fn load(path: &Path) -> Result<Loaded, String> {
+    check_file(path)?;
+    let on = |backend| {
+        let options = ModelOptions {
+            backend,
+            ..Default::default()
+        };
+        let model = Model::load_with(path, &options)?;
+        if !model.roles().contains(Role::Asr) {
+            return Ok(None);
+        }
+        let live = model.capabilities()?.supports_streaming;
+        warm_up(&model, live)?;
+        Ok(Some((model, live)))
+    };
+    // A graphics card can be too small or too old for a model the processor runs.
+    let loaded: Result<_, Error> = on(Backend::Auto).or_else(|error| {
+        eprintln!("{NAME}: {}: {error}. Trying the processor", path.display());
+        on(Backend::Cpu)
+    });
+    match loaded {
+        Ok(Some((model, live))) => Ok(Loaded {
+            path: path.into(),
+            live,
+            model,
+        }),
+        Ok(None) => Err("This model does something other than turn speech into text.".into()),
+        Err(error) => {
+            eprintln!("{NAME}: {}: {error}", path.display());
+            Err(match error {
+                Error::OutOfMemory(_) => "There isn't enough memory to load it.",
+                _ => "The file is damaged, or it's a kind of model this app can't run.",
+            }
+            .into())
+        }
+    }
+}
+
+fn check_file(path: &Path) -> Result<(), String> {
+    let mut start = [0; 4];
+    let read = File::open(path).and_then(|mut file| file.read_exact(&mut start));
+    match read {
+        Ok(()) if &start == b"GGUF" => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err("The file isn't there anymore.".into())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            Err("This app isn't allowed to read the file.".into())
+        }
+        _ => Err("This isn't a GGUF model file.".into()),
+    }
+}
+
+/// Runs a little silence, because the first run on a graphics card can take
+/// seconds longer than the rest.
+fn warm_up(model: &Model, live: bool) -> Result<(), Error> {
+    let silence = vec![0.0; RATE as usize * 2];
+    let mut session = model.session()?;
+    if live {
+        let mut stream = open_stream(model, &mut session)?;
+        stream.feed(&silence)?;
+        stream.finalize()?;
+    } else {
+        session.run(&silence, &RunOptions::default())?;
+    }
+    Ok(())
+}
+
+fn explain(error: Error) -> String {
+    match error {
+        Error::OutOfMemory(_) => "Not enough memory to turn speech into text",
+        Error::InputTooLong(_) | Error::OutputTruncated { .. } => {
+            "That was too long for this speech model"
+        }
+        _ => "The speech model stopped working. Try again",
+    }
+    .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn heard(probabilities: &[f32]) -> bool {
+        let mut stretch = Stretch::default();
+        probabilities.iter().any(|p| stretch.add(*p))
+    }
+
+    #[test]
+    fn a_short_word_is_speech_and_clicks_are_not() {
+        assert!(heard(&[0.1, 0.6, 0.9, 0.9, 0.4, 0.8, 0.7, 0.1]));
+        assert!(!heard(&[0.9, 0.9, 0.1].repeat(20)));
+        assert!(!heard(&[0.4; 40]));
+    }
+
+    #[test]
+    fn a_file_that_is_no_model_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("notes.gguf");
+        assert!(check_file(&file).unwrap_err().contains("isn't there"));
+        std::fs::write(&file, "Buy milk").unwrap();
+        assert!(check_file(&file).unwrap_err().contains("isn't a GGUF"));
+    }
+}

@@ -49,8 +49,9 @@ Text only, on this computer, deleted after 30 days. It has search, copy, pause, 
 
 ## Look
 
-- Follow the mockup: the pill, a plain main window with Models, History and Shortcut, light and dark.
-- The pill is dark in both modes and never takes keyboard focus.
+- Follow the mockup: the pill, a plain main window with Audio, Models, History and Shortcut, light and dark. Audio isn't in the mockup. It has the microphone, its level, the output device and a sound test.
+- The pill is dark in both modes and never takes keyboard focus. Clicks go through it to the window below, except on a button it shows.
+- With no speech model, the pill shows an "Add a model" button for 8 seconds. If the model didn't load, the button says "Open Models". Both open the Models page.
 - Bundle the font. Don't load it from the internet.
 - Respect the system's reduced motion setting. Everything works from the keyboard.
 
@@ -58,9 +59,26 @@ Text only, on this computer, deleted after 30 days. It has search, copy, pause, 
 
 - Tauri 2 with a Rust core and a web front end.
 - The `transcribe-cpp` Rust crate, 0.6.0 when this was written. CPU and Vulkan ship by default. The NVIDIA CUDA build is about 258 MB, so leave it out unless measurements show it's worth it.
+- Sound goes through PipeWire directly, with the `pipewire` crate. The numbers behind this and the next two choices are in [issue 2](issues/2-speech.md#measurements).
+- Models run on the graphics card through Vulkan, and on the processor if that fails.
+- Silero VAD, a 1 MB model that ships with the app, decides whether anyone spoke.
 - MIT licensed. Use a placeholder name, kept in one place so it's easy to change.
 - Hyprland and KDE get full support. GNOME gets limited support because it doesn't allow the overlay type the pill uses. Windows comes after this spec, and macOS later.
 - Installs from the AUR, an AppImage and a `.deb`.
+
+### Building
+
+On Arch, building needs these packages besides Rust, GTK 3, WebKitGTK 4.1 and gtk-layer-shell: `clang cmake pipewire shaderc spirv-headers vulkan-headers vulkan-icd-loader`.
+
+    cargo build --release
+    target/release/voice-test settings   # opens the settings window
+    scripts/add-launcher.sh              # adds it to the app launcher
+
+Tests, in a Hyprland session you aren't typing in:
+
+    cargo test
+    python3 tests/typing/run.py
+    python3 tests/speech/run.py          # plays a clip into a fake microphone, silently
 
 ### Known traps
 
@@ -84,7 +102,7 @@ For live words, see `bindings/rust/transcribe-cpp/examples/streaming.rs` in [tra
 
 Arch Linux, Hyprland 0.57, PipeWire, Ryzen 9 5900X, 62 GB RAM, RTX 3070 8 GB and a second AMD card.
 
-Super+R runs the current dictation script, `~/.config/hypr/scripts/voice-dictation`. Leave that script, its shortcut and the rest of `~/.config/hypr` alone until the owner says otherwise. Use a different shortcut while building. The finished app must spot a shortcut that's taken and ask before taking it over.
+Super+R is set to run this app's installed copy, `~/.local/bin/voice-test toggle`. It falls back to the owner's older script, `~/.config/hypr/scripts/voice-dictation`, when that copy isn't there. `voice-test.service` starts the app at login. Rebuilding doesn't update the installed copy. Leave the older script and the rest of `~/.config/hypr` alone. The finished app must spot a shortcut that's taken and ask before taking it over.
 
 ## Steps
 
@@ -98,7 +116,7 @@ Done means: a test types 20 texts, including `QA abc 123`, `3:15`, `$1,204.50`, 
 
 ### 2. Speech
 
-Microphone, live words, recheck, the 1 second rule. Load the model from a fixed path for now.
+Microphone, live words, recheck, the 1 second rule. Until downloads exist, the user adds a model file in the settings window.
 
 Done means: a recorded 24 second clip shows words while it plays. The final text is typed within 1.5 seconds of the end. The old setup took 3.3 seconds to transcribe a clip that long. A second test with a slow recheck types the live text instead.
 

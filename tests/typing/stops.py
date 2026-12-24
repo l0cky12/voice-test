@@ -13,7 +13,7 @@ import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from run import HERE, ROOT, TIMEOUT, Window, active_window, hyprctl, running_app, text_window, wait_for
+from run import HERE, ROOT, TEXTS, TIMEOUT, Window, active_window, hyprctl, running_app, text_window, wait_for
 
 HOLD_CTRL = ROOT / "target/release/examples/hold"
 TEXT = "The quick brown fox jumps over 13 lazy dogs. " * 40
@@ -130,7 +130,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         texts_file = Path(directory) / "texts.json"
         texts_file.write_text(json.dumps([TEXT]))
-        with running_app(texts_file) as app:
+        with running_app(**{TEXTS: str(texts_file)}) as app:
             for _ in range(rounds):
                 for name, case, kind in CASES:
                     ok, typed, leaked = case(app, kind)

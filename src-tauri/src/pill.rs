@@ -1,11 +1,17 @@
-//! The pill at the bottom of the screen. It never takes the keyboard or mouse.
+//! The pill at the bottom of the screen. It never takes the keyboard, and takes
+//! the mouse only on its button.
 
 use std::sync::mpsc::{Receiver, channel};
 
-use gtk::{cairo::Region, prelude::*};
+use gtk::{
+    cairo::{RectangleInt, Region},
+    prelude::*,
+};
+use serde::Deserialize;
+use serde_json::json;
 use tauri::{App, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::PageLoadEvent};
 
-use crate::{NAME, dictation::Phase, layer_shell};
+use crate::{NAME, dictation::Phase, layer_shell, speech::Words};
 
 /// The pill is 54 tall and sits 40 above the screen edge. The rest is room for
 /// its shadow. See `ui/pill.css`.
@@ -46,8 +52,8 @@ impl Pill {
         Ok((Self { window }, on_loaded))
     }
 
-    pub fn show(&self, phase: Phase, words: &str) {
-        let words = serde_json::Value::from(words);
+    pub fn show(&self, phase: Phase, words: &Words) {
+        let words = json!(words);
         self.report(self.window.eval(format!("show('{phase}', {words})")));
         self.report(self.window.show());
     }
@@ -61,6 +67,38 @@ impl Pill {
             eprintln!("{NAME}: pill: {error}");
         }
     }
+}
+
+/// Where the pill's button is, as parts of the window from 0 to 1. The page and
+/// the window can count pixels differently.
+#[derive(Deserialize)]
+pub struct Button {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl Button {
+    fn region(&self, (width, height): (i32, i32)) -> Region {
+        let scale = |part: f64, whole: i32| (part * f64::from(whole)).round() as i32;
+        Region::create_rectangle(&RectangleInt::new(
+            scale(self.x, width),
+            scale(self.y, height),
+            scale(self.width, width),
+            scale(self.height, height),
+        ))
+    }
+}
+
+/// The page calls this when its button comes, goes or moves. Clicks anywhere
+/// else go to the window below.
+#[tauri::command]
+pub fn set_button(window: WebviewWindow, button: Option<Button>) -> Result<(), String> {
+    let surface = window.gtk_window().map_err(|error| error.to_string())?;
+    let region = button.map_or_else(Region::create, |button| button.region(surface.size()));
+    surface.input_shape_combine_region(Some(&region));
+    Ok(())
 }
 
 /// The page grows with the desktop's text size, so its window has to as well.

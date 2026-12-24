@@ -10,9 +10,12 @@ tauri-build = "2.6"
 
 [dependencies]
 gtk = "0.19"
+pipewire = "0.10.1"
 rustix = { version = "1", features = ["net"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.13.1", features = ["custom-protocol"] }
+transcribe-cpp = { version = "0.6.0", default-features = false, features = ["vulkan"] }
 typing = { path = "../crates/typing" }
 
 [dev-dependencies]
