@@ -1,0 +1,1 @@
+`clip.flac` is utterance `6930-75918-0003` of [LibriSpeech](https://www.openslr.org/12) by Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur, made from a LibriVox recording. Its licence is [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `clip.txt` is its published transcript. Neither was changed.
