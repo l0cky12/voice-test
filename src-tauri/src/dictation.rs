@@ -15,13 +15,15 @@ use crate::{
     hyprland::{self, Target},
     pill::Pill,
     settings::Store,
-    speech::{NO_MODEL, NOT_LOADED, Speech, Words},
+    speech::{NO_MODEL, NOT_LOADED, Speech},
 };
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
 /// Long enough to reach the button with the mouse.
 const BUTTON_TIME: Duration = Duration::from_secs(8);
+const LISTENING: &str = "Listening…";
 const WORKING: &str = "Turning speech into text…";
+const TYPING: &str = "Typing…";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
@@ -83,18 +85,10 @@ pub enum Source {
 struct State {
     phase: Phase,
     number: u32,
-    /// What the pill shows.
-    words: Words,
+    /// What the pill says. Never what the user said.
+    message: String,
     recording: Option<Recording>,
     target: Option<Result<Target, &'static str>>,
-}
-
-impl State {
-    fn replace_old_advice(&mut self) {
-        if self.phase == Phase::Typing && self.words.notice.is_some() {
-            self.words.notice = Some(WORKING.into());
-        }
-    }
 }
 
 impl Dictation {
@@ -102,7 +96,7 @@ impl Dictation {
         let state = State {
             phase: Phase::Idle,
             number: 0,
-            words: Words::default(),
+            message: String::new(),
             recording: None,
             target: None,
         };
@@ -116,9 +110,9 @@ impl Dictation {
     /// The phase, and the message when it failed.
     pub fn status(&self) -> String {
         let state = self.state();
-        match (state.phase, &state.words.notice) {
-            (Phase::Failed, Some(message)) => format!("failed: {message}"),
-            (phase, _) => phase.to_string(),
+        match state.phase {
+            Phase::Failed => format!("failed: {}", state.message),
+            phase => phase.to_string(),
         }
     }
 
@@ -132,20 +126,19 @@ impl Dictation {
         if phase == Phase::Typing {
             // Before the reply, so a window switched to after it isn't the target.
             state.target = Some(hyprland::target());
-            state.replace_old_advice();
-            self.pill.show(phase, &state.words);
+            self.say(&mut state, WORKING, None);
             state.recording = None;
-            if let Source::Texts(_) = *self.source {
-                let text = state.words.settled.clone();
+            if let Source::Texts(texts) = &*self.source {
+                let mut texts = texts.lock().unwrap_or_else(PoisonError::into_inner);
+                let text = texts.next().unwrap_or_default();
                 self.in_background(state.number, move |this| this.type_text(&text));
             }
             return phase;
         }
         state.number += 1;
         state.target = None;
-        state.words = Words::default();
         match self.start(&mut state) {
-            Ok(()) => self.pill.show(phase, &state.words),
+            Ok(()) => self.say(&mut state, LISTENING, None),
             Err(message) => self.fail(&mut state, message),
         }
         state.phase
@@ -158,7 +151,6 @@ impl Dictation {
             settings,
         } = &*self.source
         else {
-            state.words.settled = self.next_text();
             return Ok(());
         };
         if let Some(reason) = speech.why_not_ready() {
@@ -170,23 +162,10 @@ impl Dictation {
         state.recording = Some(recording);
         let (number, speech) = (state.number, speech.clone());
         self.in_background(number, move |this| {
-            let text = speech.transcribe(&sounds, |words| this.show(number, words))?;
-            let settled = Words {
-                settled: text.clone(),
-                ..Words::default()
-            };
-            this.show(number, settled);
+            let text = speech.transcribe(&sounds, |notice| this.show(number, notice))?;
             this.type_text(&text)
         });
         Ok(())
-    }
-
-    fn next_text(&self) -> String {
-        let Source::Texts(texts) = &*self.source else {
-            return String::new();
-        };
-        let mut texts = texts.lock().unwrap_or_else(PoisonError::into_inner);
-        texts.next().unwrap_or_default()
     }
 
     fn in_background(
@@ -202,18 +181,26 @@ impl Dictation {
     }
 
     fn type_text(&self, text: &str) -> Result<(), Box<dyn Error>> {
-        let target = self.state().target.take();
+        let target = {
+            let mut state = self.state();
+            self.say(&mut state, TYPING, None);
+            state.target.take()
+        };
         let mut target = target.ok_or("The dictation was stopped too early")??;
         typing::type_text(text, || Ok(target.wait_until_ready()?))
     }
 
-    fn show(&self, number: u32, words: Words) {
+    /// Shows a notice about the recording, unless the recording has stopped.
+    fn show(&self, number: u32, notice: Option<&str>) {
         let mut state = self.state();
-        if state.number == number {
-            state.words = words;
-            state.replace_old_advice();
-            self.pill.show(state.phase, &state.words);
+        if state.number == number && state.phase == Phase::Listening {
+            self.say(&mut state, notice.unwrap_or(LISTENING), None);
         }
+    }
+
+    fn say(&self, state: &mut State, message: &str, button: Option<&str>) {
+        state.message = message.into();
+        self.pill.show(state.phase, message, button);
     }
 
     fn fail(&self, state: &mut State, message: String) {
@@ -225,12 +212,7 @@ impl Dictation {
                 NOT_LOADED => Some("Open Models"),
                 _ => None,
             };
-            state.words = Words {
-                notice: Some(message),
-                button,
-                ..Words::default()
-            };
-            self.pill.show(phase, &state.words);
+            self.say(state, &message, button);
             let (this, number) = (self.clone(), state.number);
             thread::spawn(move || {
                 thread::sleep(if button.is_some() {
@@ -256,7 +238,6 @@ impl Dictation {
         }
         if let Some(phase) = state.phase.after(event) {
             state.phase = phase;
-            state.words = Words::default();
             self.pill.hide();
         }
     }
