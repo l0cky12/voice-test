@@ -1,4 +1,4 @@
-//! The Wayland client that sends planned key presses.
+//! The Wayland client that gives apps the keymap for the planned key presses.
 
 use std::{
     fs::File,
@@ -8,14 +8,14 @@ use std::{
         unix::fs::FileExt,
     },
     thread::sleep,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
     globals::{GlobalListContents, registry_queue_init},
     protocol::{
-        wl_keyboard::{self, KeyState, KeymapFormat, WlKeyboard},
+        wl_keyboard::{self, KeymapFormat, WlKeyboard},
         wl_registry::{self, WlRegistry},
         wl_seat::WlSeat,
     },
@@ -27,44 +27,92 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
 
 use crate::{
     TypeError,
-    plan::{Chunk, SHIFT, Stroke, plan},
+    plan::{Chunk, plan},
 };
 
-/// Time for apps to load a new keymap before the first key.
-const SETTLE: Duration = Duration::from_millis(50);
-const KEY_GAP: Duration = Duration::from_millis(2);
 /// XWayland apps look keys up late, so a keymap must outlive its last key.
 const LINGER: Duration = Duration::from_millis(200);
 
-/// Types `text` into the focused window. Returns once apps have read it all.
-/// Tabs, line breaks and other control characters are typed as spaces.
+/// A keyboard that holds keymaps but never sends a key. Whoever types does that.
 ///
-/// Calls `before_key` right before each key, and stops typing if it fails.
-pub fn type_text<E: From<TypeError>>(
-    text: &str,
-    before_key: impl FnMut() -> Result<(), E>,
-) -> Result<(), E> {
-    if text.is_empty() {
-        return Ok(());
-    }
-    let connection = Connection::connect_to_env().map_err(|_| TypeError::NoWayland)?;
-    let (globals, mut queue) =
-        registry_queue_init::<Client>(&connection).map_err(|_| TypeError::NoWayland)?;
-    let handle = queue.handle();
-    let manager: ZwpVirtualKeyboardManagerV1 = globals
-        .bind(&handle, 1..=1, ())
-        .map_err(|_| TypeError::NoVirtualKeyboard)?;
-    let seat: WlSeat = globals
-        .bind(&handle, 1..=7, ())
-        .map_err(|_| TypeError::NoKeyboard)?;
+/// It only appears in the desktop once a keymap is loaded.
+pub struct Keyboard {
+    manager: ZwpVirtualKeyboardManagerV1,
+    seat: WlSeat,
+    queue: EventQueue<Client>,
+    keymap: String,
+    device: Option<ZwpVirtualKeyboardV1>,
+}
 
-    let chunks = plan(&seat_keymap(&seat, &mut queue)?, text)?;
-    let keyboard = VirtualKeyboard {
-        device: manager.create_virtual_keyboard(&seat, &handle, ()),
-        queue,
-        started: Instant::now(),
-    };
-    keyboard.type_chunks(&chunks, before_key)
+impl Keyboard {
+    /// Reads the keymap that is in use now.
+    pub fn connect() -> Result<Self, TypeError> {
+        let connection = Connection::connect_to_env().map_err(|_| TypeError::NoWayland)?;
+        let (globals, mut queue) =
+            registry_queue_init::<Client>(&connection).map_err(|_| TypeError::NoWayland)?;
+        let handle = queue.handle();
+        let manager = globals
+            .bind(&handle, 1..=1, ())
+            .map_err(|_| TypeError::NoVirtualKeyboard)?;
+        let seat = globals
+            .bind(&handle, 1..=7, ())
+            .map_err(|_| TypeError::NoKeyboard)?;
+        let keymap = seat_keymap(&seat, &mut queue)?;
+        Ok(Self {
+            manager,
+            seat,
+            queue,
+            keymap,
+            device: None,
+        })
+    }
+
+    /// The key presses that type `text`. Tabs, line breaks and other control
+    /// characters become spaces.
+    pub fn plan(&self, text: &str) -> Result<Vec<Chunk>, TypeError> {
+        plan(&self.keymap, text)
+    }
+
+    /// Loads a chunk's keymap. Apps don't use it until `activate`.
+    pub fn load(&mut self, chunk: &Chunk) -> Result<(), TypeError> {
+        self.linger();
+        let device = self.device.get_or_insert_with(|| {
+            self.manager
+                .create_virtual_keyboard(&self.seat, &self.queue.handle(), ())
+        });
+        let file = keymap_file(&chunk.keymap).map_err(|_| TypeError::Keymap)?;
+        let size = chunk.keymap.len() as u32 + 1;
+        device.keymap(KeymapFormat::XkbV1.into(), file.as_fd(), size);
+        self.sync()
+    }
+
+    /// Gives apps the loaded keymap, until the user presses a key on another
+    /// keyboard. `layout` is which of the keymap's layouts the user is on.
+    pub fn activate(&mut self, layout: u32) -> Result<(), TypeError> {
+        if let Some(device) = &self.device {
+            device.modifiers(0, 0, 0, layout);
+        }
+        self.sync()
+    }
+
+    fn sync(&mut self) -> Result<(), TypeError> {
+        self.queue
+            .roundtrip(&mut Client::default())
+            .map(|_| ())
+            .map_err(|_| TypeError::Disconnected)
+    }
+
+    fn linger(&self) {
+        if self.device.is_some() {
+            sleep(LINGER);
+        }
+    }
+}
+
+impl Drop for Keyboard {
+    fn drop(&mut self) {
+        self.linger();
+    }
 }
 
 fn seat_keymap(seat: &WlSeat, queue: &mut EventQueue<Client>) -> Result<String, TypeError> {
@@ -83,76 +131,6 @@ fn seat_keymap(seat: &WlSeat, queue: &mut EventQueue<Client>) -> Result<String, 
         .map_err(|_| TypeError::Keymap)?;
     let text = bytes.split(|byte| *byte == 0).next().unwrap_or_default();
     String::from_utf8(text.to_vec()).map_err(|_| TypeError::Keymap)
-}
-
-struct VirtualKeyboard {
-    device: ZwpVirtualKeyboardV1,
-    queue: EventQueue<Client>,
-    started: Instant,
-}
-
-impl VirtualKeyboard {
-    fn type_chunks<E: From<TypeError>>(
-        mut self,
-        chunks: &[Chunk],
-        mut before_key: impl FnMut() -> Result<(), E>,
-    ) -> Result<(), E> {
-        for chunk in chunks {
-            self.use_keymap(&chunk.keymap)?;
-            let typed = self.type_strokes(&chunk.strokes, &mut before_key);
-            self.set_shift(false);
-            // Not a sync, which never returns if the desktop is stuck.
-            let _ = self.queue.flush();
-            sleep(LINGER);
-            typed?;
-        }
-        self.device.destroy();
-        Ok(self.sync()?)
-    }
-
-    fn type_strokes<E: From<TypeError>>(
-        &mut self,
-        strokes: &[Stroke],
-        before_key: &mut impl FnMut() -> Result<(), E>,
-    ) -> Result<(), E> {
-        let mut shift = false;
-        for stroke in strokes {
-            before_key()?;
-            if stroke.shift != shift {
-                shift = stroke.shift;
-                self.set_shift(shift);
-            }
-            let time = self.started.elapsed().as_millis() as u32;
-            self.device.key(time, stroke.key, KeyState::Pressed.into());
-            self.device.key(time, stroke.key, KeyState::Released.into());
-            self.sync()?;
-            sleep(KEY_GAP);
-        }
-        Ok(())
-    }
-
-    fn use_keymap(&mut self, keymap: &str) -> Result<(), TypeError> {
-        let file = keymap_file(keymap).map_err(|_| TypeError::Keymap)?;
-        let size = keymap.len() as u32 + 1;
-        self.device
-            .keymap(KeymapFormat::XkbV1.into(), file.as_fd(), size);
-        self.set_shift(false);
-        self.sync()?;
-        sleep(SETTLE);
-        Ok(())
-    }
-
-    fn set_shift(&self, shift: bool) {
-        self.device
-            .modifiers(if shift { SHIFT } else { 0 }, 0, 0, 0);
-    }
-
-    fn sync(&mut self) -> Result<(), TypeError> {
-        self.queue
-            .roundtrip(&mut Client::default())
-            .map(|_| ())
-            .map_err(|_| TypeError::Disconnected)
-    }
 }
 
 /// The keymap in shared memory, ending in the NUL that the protocol requires.

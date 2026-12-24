@@ -10,7 +10,7 @@ use xkbcommon::xkb;
 use crate::TypeError;
 
 const FORMAT: xkb::KeymapFormat = xkb::KEYMAP_FORMAT_TEXT_V1;
-pub const SHIFT: xkb::ModMask = 1;
+const SHIFT: xkb::ModMask = 1;
 /// xkb keycodes are evdev keycodes plus 8.
 const EVDEV_OFFSET: u32 = 8;
 const FIRST_KEY: u32 = 9;
@@ -22,6 +22,8 @@ pub struct Stroke {
     /// evdev keycode
     pub key: u32,
     pub shift: bool,
+    /// Whether only the chunk's own keymap has this character.
+    pub added: bool,
 }
 
 /// Key presses that share one keymap.
@@ -59,6 +61,7 @@ pub fn plan(base: &str, text: &str) -> Result<Vec<Chunk>, TypeError> {
         let stroke = Stroke {
             key: key - EVDEV_OFFSET,
             shift: false,
+            added: true,
         };
         symbols += &format!("key <{name}> {{ [ U{:04X} ] }};\n", ch as u32);
         extra.insert(ch, stroke);
@@ -102,6 +105,7 @@ fn ordinary_keys(keymap: &xkb::Keymap) -> HashMap<char, Stroke> {
                 keys.entry(ch).or_insert(Stroke {
                     key: key - EVDEV_OFFSET,
                     shift,
+                    added: false,
                 });
             }
         }
@@ -189,7 +193,9 @@ mod tests {
         let q = Stroke {
             key: KEY_Q,
             shift: false,
+            added: false,
         };
+        assert!(chunks[0].strokes[0].added);
         assert_eq!(chunks[0].strokes[1..], [q, Stroke { shift: true, ..q }]);
     }
 

@@ -1,4 +1,5 @@
 mod audio;
+mod backlog;
 mod changes;
 mod control;
 mod dictation;
@@ -8,6 +9,7 @@ mod pill;
 mod settings;
 mod settings_window;
 mod speech;
+mod target;
 
 use std::{
     env,
