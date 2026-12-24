@@ -1,6 +1,6 @@
 # Speech
 
-Done means: A recorded 24 second clip shows words while it plays, the final text is typed within 1.5 seconds of the end, and a slow recheck types the live text instead.
+Done means: The text of a recorded 24 second clip is typed within 1.5 seconds of the end, the pill never shows it, and a slow recheck types the live text instead.
 
 ## Size check
 
@@ -13,9 +13,9 @@ Result: too big, split below. It handles the microphone and private speech, and 
 
 ## Smaller issues
 
-### 2a. Microphone and live words
+### 2a. Microphone and live text
 
-Done means: The clip shows words in the pill while it plays, and no audio or spoken text is left on disk or in a log.
+Done means: The clip is turned into text while it plays, the pill doesn't show it, and no audio or spoken text is left on disk or in a log.
 
 Status: built. `python3 tests/speech/run.py` plays a 23 second LibriSpeech clip into a fake microphone, reads the typed text out of a window, and checks that 10 seconds of silence types nothing.
 
@@ -27,8 +27,8 @@ Known limits:
 - The typing takes about 3 ms per letter, so a dictation much longer than the clip takes longer than 1.5 seconds to type.
 - If the model stops partway through a very long dictation, the app shows an error and doesn't type the part it had.
 - The first dictation after a graphics driver update is slower to get ready, because the driver prepares the model again. That took about 5 seconds on the RTX 3070.
-- While all 24 processor threads were busy, live words on the RTX 3070 lagged by up to 0.7 seconds more. On the processor alone, the words didn't keep up at all.
-- Live words can lose a dollar sign, the space before a number or the last full stop. The same model got these right when it read the whole recording at once, so the recheck in 2b could fix them.
+- While all 24 processor threads were busy, live text on the RTX 3070 lagged by up to 0.7 seconds more. On the processor alone, the text didn't keep up at all.
+- Live text can lose a dollar sign, the space before a number or the last full stop. The same model got these right when it read the whole recording at once, so the recheck in 2b could fix them.
 - One test run on the RTX 3070 crashed inside NVIDIA's driver while three copies of the model ran at once. It didn't happen with one copy.
 
 ### 2b. Recheck

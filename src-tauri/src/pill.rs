@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tauri::{App, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::PageLoadEvent};
 
-use crate::{NAME, dictation::Phase, layer_shell, speech::Words};
+use crate::{NAME, dictation::Phase, layer_shell};
 
 /// The pill is 54 tall and sits 40 above the screen edge. The rest is room for
 /// its shadow. See `ui/pill.css`.
@@ -26,7 +26,7 @@ pub struct Pill {
 
 impl Pill {
     /// Creates the pill, hidden. The receiver gets a message once the page is
-    /// ready to show words.
+    /// ready to show messages.
     pub fn create(app: &App) -> Result<(Self, Receiver<()>), Box<dyn std::error::Error>> {
         if !layer_shell::is_supported() {
             return Err("this desktop can't show the pill (no layer-shell support)".into());
@@ -52,9 +52,11 @@ impl Pill {
         Ok((Self { window }, on_loaded))
     }
 
-    pub fn show(&self, phase: Phase, words: &Words) {
-        let words = json!(words);
-        self.report(self.window.eval(format!("show('{phase}', {words})")));
+    /// `button` is the label of a button that opens the Models page.
+    pub fn show(&self, phase: Phase, message: &str, button: Option<&str>) {
+        let (message, button) = (json!(message), json!(button));
+        let script = format!("show('{phase}', {message}, {button})");
+        self.report(self.window.eval(script));
         self.report(self.window.show());
     }
 
