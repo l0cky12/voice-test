@@ -1,16 +1,16 @@
 # Dictation app spec
 
 The owner agreed to these decisions on 2026-12-22. Ask before changing one.
-The look is in [mockup.html](mockup.html). Open it in a browser to see the live demo. Its transcripts are made up. On 2026-12-23 the owner asked for the pill to stop showing what you say, which the mockup still does.
+The look is in [mockup.html](mockup.html). Open it in a browser to see the live demo. Its transcripts are made up. On 2026-12-23 the owner asked for the pill to stop showing what you say, which the mockup still does. The same day they asked for the text to go to the window that was active when you stopped, even if you've moved on, and without the clipboard.
 
 ## What it does
 
-A desktop dictation app. You press a shortcut, talk, and press it again. The text lands in whatever app you were using. Speech is turned into text on the computer, never online.
+A desktop dictation app. You press a shortcut, talk, and press it again. The text lands in the app you were using when you stopped, and you can work in another window meanwhile. Speech is turned into text on the computer, never online.
 
 1. The shortcut opens a small dark pill at the bottom of the screen with a waveform.
 2. The pill says what the app is doing, such as "Listening…" or "Typing…". It never shows what you say.
 3. After you stop, a second model rechecks the audio if this computer can handle it.
-4. The app types the final text into the focused window, then offers Undo.
+4. The app types the final text into the window that was active when you stopped, then offers Undo.
 
 Settings:
 - Change the shortcut inside the app. Press once to start and again to stop is the default. Hold to talk is an option.
@@ -79,6 +79,12 @@ Tests, in a Hyprland session you aren't typing in:
     cargo test
     python3 tests/typing/run.py
     python3 tests/speech/run.py          # plays a clip into a fake microphone, silently
+
+These two press keys and lock the screen, so they only run in a Hyprland session nested in another:
+
+    cargo build --release --workspace --bins --examples
+    python3 tests/typing/stops.py
+    python3 tests/typing/background.py
 
 ### Known traps
 

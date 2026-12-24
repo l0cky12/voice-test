@@ -1,4 +1,4 @@
-"""Checks that typing stops when the text could go to the wrong place.
+"""Checks that typing stops or waits when the text could go to the wrong place.
 
 It locks the screen, so it only runs in a Hyprland session nested in another:
     cargo build --release --workspace --bins --examples
@@ -10,62 +10,70 @@ import os
 import subprocess
 import sys
 import tempfile
-from contextlib import ExitStack, contextmanager
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from run import HERE, ROOT, TEXTS, TIMEOUT, Window, active_window, hyprctl, running_app, text_window, wait_for
 
-HOLD_CTRL = ROOT / "target/release/examples/hold"
-TEXT = "The quick brown fox jumps over 13 lazy dogs. " * 40
+PRESS = ROOT / "target/release/examples/press"
+CTRL = ["+29", "mods=4", "wait=100", "-29", "mods=0"]
+SUPER = ["+125", "mods=64", "wait=300", "-125", "mods=0"]
+TEXT = "The quick brown fox jumps over 13 lazy dogs. " * 60
 
-PANEL_OPEN = "failed: A launcher or panel is open, so typing stopped."
-ERRORS = {
-    None: "failed: No window is active, so nothing was typed.",
-    "lock": "failed: The screen is locked, so typing stopped.",
-    "launcher": PANEL_OPEN,
-    "panel": PANEL_OPEN,
-    "window": "failed: You switched windows, so typing stopped.",
-    "key": "failed: You pressed a key, so typing stopped.",
-}
+NO_WINDOW = "failed: No window is active, so nothing was typed."
+LOCKED = "failed: The screen is locked, so typing stopped."
+PRESSED = "failed: You pressed a key, so typing stopped."
+CLOSED = "failed: The window was closed, so typing stopped."
+DONE = "idle"
 
 
 def layer_is_open(kind):
     return f'"test-{kind}"' in json.dumps(hyprctl("layers"))
 
 
+def press(*words):
+    subprocess.run([PRESS, *words], check=True, timeout=TIMEOUT)
+
+
+class Blocker:
+    """Something that takes the keyboard: a launcher, a panel or a lock screen."""
+
+    def __init__(self, kind, window):
+        self.kind = kind
+        self.window = window
+        self.opened = False
+
+    def is_open(self):
+        return hyprctl("locked")["locked"] if self.kind == "lock" else layer_is_open(self.kind)
+
+    def open(self):
+        self.window.ask("open")
+        self.opened = True
+        wait_for(f"the {self.kind} to open", self.is_open)
+
+    def close(self):
+        """Returns the text it got. Killing it instead would leave the screen locked."""
+        leaked = self.window.ask("get")["text"]
+        if self.opened:
+            self.window.ask("close")
+            self.opened = False
+            wait_for(f"the {self.kind} to close", lambda: not self.is_open())
+        return leaked
+
+
 @contextmanager
 def blocker(kind):
-    """Yields a function that opens the blocker, and one that returns the text it got."""
-    if kind == "key":
-        yield lambda: subprocess.run([HOLD_CTRL], check=True, timeout=TIMEOUT), lambda: ""
-        return
-    if kind == "window":
-        with ExitStack() as windows:
-            opened = []
-            yield (
-                lambda: opened.append(windows.enter_context(text_window("wayland"))),
-                lambda: opened[0].ask("get")["text"],
-            )
-        return
-
     env = os.environ | {"GDK_BACKEND": "wayland", "GTK_IM_MODULE": "gtk-im-context-simple"}
     command = [sys.executable, HERE / "blocker.py", kind]
     process = subprocess.Popen(command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    blocked = Window(process)
-    is_open = (lambda: hyprctl("locked")["locked"]) if kind == "lock" else (lambda: layer_is_open(kind))
-
-    def open_blocker():
-        blocked.ask("open")
-        wait_for(f"the {kind} to open", is_open)
-
+    blocked = Blocker(kind, Window(process))
     try:
-        blocked.ask("get")
+        blocked.window.ask("get")
         try:
-            yield open_blocker, lambda: blocked.ask("get")["text"]
+            yield blocked
         finally:
-            # Killing it would leave the screen locked.
-            blocked.ask("close")
-            wait_for(f"the {kind} to close", lambda: not is_open())
+            blocked.close()
     finally:
         process.kill()
 
@@ -82,44 +90,99 @@ def dictate(app):
     app.ask("toggle")
 
 
-def blocked_before(app, kind):
-    with text_window("wayland") as window, blocker(kind) as (open_it, leaked_text):
-        open_it()
-        dictate(app)
-        status = outcome(app)
-        typed, leaked = window.ask("get")["text"], leaked_text()
-    return status == ERRORS[kind] and not typed and not leaked, typed, leaked
+def wait_for_text(window):
+    wait_for("the first letters", lambda: window.ask("get")["text"])
 
 
-def blocked_partway(app, kind):
-    with text_window("wayland") as window, blocker(kind) as (open_it, leaked_text):
-        dictate(app)
-        wait_for("the first letters", lambda: window.ask("get")["text"])
-        open_it()
-        status = outcome(app)
-        typed, leaked = window.ask("get")["text"], leaked_text()
-    # The check and the letter are two steps, so one letter can slip in between.
-    stopped = typed and TEXT.startswith(typed + leaked) and len(leaked) <= 1 and typed + leaked != TEXT
-    return status == ERRORS[kind] and stopped, typed, leaked
+def stays_still(app, window):
+    """The window's text once it has stopped growing. None if typing isn't waiting."""
+    text = None
+    while (now := window.ask("get")["text"]) != text:
+        text = now
+        time.sleep(0.4)
+    if app.ask("status") == "typing":
+        return text
 
 
-def no_window(app, kind):
+def no_window(app):
     wait_for("the last window to close", lambda: not active_window())
     dictate(app)
-    return outcome(app) == ERRORS[kind], "", ""
+    return outcome(app) == NO_WINDOW
 
 
-CASES = [
-    ("no window", no_window, None),
-    ("lock screen before", blocked_before, "lock"),
-    ("launcher before", blocked_before, "launcher"),
-    ("panel before", blocked_before, "panel"),
-    ("lock screen partway", blocked_partway, "lock"),
-    ("launcher partway", blocked_partway, "launcher"),
-    ("panel partway", blocked_partway, "panel"),
-    ("another window partway", blocked_partway, "window"),
-    ("Ctrl partway", blocked_partway, "key"),
-]
+def lock_before(app):
+    with text_window("wayland") as window, blocker("lock") as lock:
+        lock.open()
+        dictate(app)
+        return outcome(app) == LOCKED and not window.ask("get")["text"] and not lock.close()
+
+
+def waits_before(app, kind):
+    with text_window("wayland") as window, blocker(kind) as blocked:
+        blocked.open()
+        dictate(app)
+        waited = stays_still(app, window) == ""
+        leaked = blocked.close()
+        return waited and not leaked and outcome(app) == DONE and window.text_after(TEXT) == TEXT
+
+
+def waits_partway(app, kind):
+    with text_window("wayland") as window, blocker(kind) as blocked:
+        dictate(app)
+        wait_for_text(window)
+        blocked.open()
+        held = stays_still(app, window)
+        leaked = blocked.close()
+        partway = held and held != TEXT and TEXT.startswith(held)
+        return partway and not leaked and outcome(app) == DONE and window.text_after(TEXT) == TEXT
+
+
+def panel(app, backend):
+    """A panel that shares the keyboard, like a bar, isn't in the way."""
+    with text_window(backend) as window, blocker("panel") as bar:
+        bar.open()
+        dictate(app)
+        return outcome(app) == DONE and window.text_after(TEXT) == TEXT and not bar.close()
+
+
+def key_partway(app):
+    with text_window("wayland") as window:
+        dictate(app)
+        wait_for_text(window)
+        press(*CTRL)
+        status = outcome(app)
+        typed = window.text_after(TEXT)
+        return status == PRESSED and typed != TEXT and TEXT.startswith(typed)
+
+
+def super_partway(app):
+    with text_window("wayland") as window:
+        dictate(app)
+        wait_for_text(window)
+        press(*SUPER)
+        return outcome(app) == DONE and window.text_after(TEXT) == TEXT
+
+
+def closed_partway(app):
+    with text_window("wayland") as window:
+        dictate(app)
+        wait_for_text(window)
+        window.process.kill()
+        return outcome(app) == CLOSED
+
+
+CASES = {
+    "no window": no_window,
+    "lock screen before": lock_before,
+    "lock screen partway": lambda app: waits_partway(app, "lock"),
+    "launcher before": lambda app: waits_before(app, "launcher"),
+    "launcher partway": lambda app: waits_partway(app, "launcher"),
+    "panel": lambda app: panel(app, "wayland"),
+    "panel, x11 window": lambda app: panel(app, "x11"),
+    "Ctrl partway": key_partway,
+    "Super partway": super_partway,
+    "window closed partway": closed_partway,
+}
 
 
 def main():
@@ -132,12 +195,12 @@ def main():
         texts_file.write_text(json.dumps([TEXT]))
         with running_app(**{TEXTS: str(texts_file)}) as app:
             for _ in range(rounds):
-                for name, case, kind in CASES:
-                    ok, typed, leaked = case(app, kind)
+                for name, case in CASES.items():
+                    ok = case(app)
                     passed += bool(ok)
-                    print(f"{name}: {'ok' if ok else 'WRONG'}, typed {len(typed)}, leaked {leaked!r}", flush=True)
+                    print(f"{name}: {'ok' if ok else 'WRONG'}", flush=True)
     total = rounds * len(CASES)
-    print(f"{passed} of {total} stopped safely")
+    print(f"{passed} of {total} safe")
     return passed != total
 
 

@@ -12,10 +12,10 @@ use std::{
 
 use crate::{
     audio::{Audio, Recording},
-    hyprland::{self, Target},
     pill::Pill,
     settings::Store,
     speech::{NO_MODEL, NOT_LOADED, Speech},
+    target::Target,
 };
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
@@ -125,13 +125,14 @@ impl Dictation {
         state.phase = phase;
         if phase == Phase::Typing {
             // Before the reply, so a window switched to after it isn't the target.
-            state.target = Some(hyprland::target());
+            state.target = Some(Target::active());
             self.say(&mut state, WORKING, None);
             state.recording = None;
             if let Source::Texts(texts) = &*self.source {
                 let mut texts = texts.lock().unwrap_or_else(PoisonError::into_inner);
                 let text = texts.next().unwrap_or_default();
-                self.in_background(state.number, move |this| this.type_text(&text));
+                let number = state.number;
+                self.in_background(number, move |this| this.type_text(number, &text));
             }
             return phase;
         }
@@ -162,8 +163,10 @@ impl Dictation {
         state.recording = Some(recording);
         let (number, speech) = (state.number, speech.clone());
         self.in_background(number, move |this| {
-            let text = speech.transcribe(&sounds, |notice| this.show(number, notice))?;
-            this.type_text(&text)
+            let text = speech.transcribe(&sounds, |notice| {
+                this.show(number, Phase::Listening, notice.unwrap_or(LISTENING));
+            })?;
+            this.type_text(number, &text)
         });
         Ok(())
     }
@@ -180,21 +183,20 @@ impl Dictation {
         });
     }
 
-    fn type_text(&self, text: &str) -> Result<(), Box<dyn Error>> {
-        let target = {
-            let mut state = self.state();
-            self.say(&mut state, TYPING, None);
-            state.target.take()
-        };
-        let mut target = target.ok_or("The dictation was stopped too early")??;
-        typing::type_text(text, || Ok(target.wait_until_ready()?))
+    fn type_text(&self, number: u32, text: &str) -> Result<(), Box<dyn Error>> {
+        self.show(number, Phase::Typing, TYPING);
+        let target = self.state().target.take();
+        let target = target.ok_or("The dictation was stopped too early")??;
+        target.type_text(text, |notice| {
+            self.show(number, Phase::Typing, notice.unwrap_or(TYPING));
+        })
     }
 
-    /// Shows a notice about the recording, unless the recording has stopped.
-    fn show(&self, number: u32, notice: Option<&str>) {
+    /// Changes what the pill says, unless the dictation has left this phase.
+    fn show(&self, number: u32, phase: Phase, message: &str) {
         let mut state = self.state();
-        if state.number == number && state.phase == Phase::Listening {
-            self.say(&mut state, notice.unwrap_or(LISTENING), None);
+        if state.number == number && state.phase == phase {
+            self.say(&mut state, message, None);
         }
     }
 

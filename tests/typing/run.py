@@ -22,6 +22,7 @@ APP = ROOT / "target/release" / NAME
 BACKENDS = {"wayland": "GdkWaylandDisplay", "x11": "X11Display"}
 TEXTS = f"{NAME.upper().replace('-', '_')}_TEXTS"
 TIMEOUT = 15
+SETTLE = 2
 
 
 def wait_for(what, check):
@@ -66,12 +67,13 @@ class App:
         """One dictation. Returns whether the pill was on screen for it."""
         if self.ask("toggle") != "listening":
             sys.exit("the app didn't start listening")
-        shown = pill_on_screen()
+        wait_for("the pill", pill_on_screen)
         if active_window() != target:
             sys.exit("stopped: the test window isn't the active one, and typing would go elsewhere")
         if self.ask("toggle") != "typing":
             sys.exit("the app didn't start typing")
-        shown = shown and pill_on_screen()
+        # A short text can be done by now, and then the pill is gone too.
+        shown = pill_on_screen() or self.ask("status") != "typing"
         wait_for("typing to finish", lambda: self.ask("status") != "typing")
         return shown
 
@@ -112,6 +114,14 @@ class Window:
         return json.loads(self.process.stdout.readline())
 
 
+    def text_after(self, text):
+        """The window's text, once it's `text` or has had time to be."""
+        deadline = time.monotonic() + SETTLE
+        while (got := self.ask("get")["text"]) != text and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return got
+
+
 @contextmanager
 def text_window(backend):
     # Without this, an input method on the machine could change what arrives.
@@ -135,10 +145,11 @@ def check(app, window, text):
     """Dictates one text and returns what went wrong."""
     losses = window.ask("clear")["focus_losses"]
     shown = app.dictate(window.address)
+    got = window.text_after(text)
     after = window.ask("get")
     problems = []
-    if after["text"] != text:
-        problems.append(f"expected {text!r}, got {after['text']!r}")
+    if got != text:
+        problems.append(f"expected {text!r}, got {got!r}")
     if not shown:
         problems.append("the pill wasn't on screen")
     if after["focus_losses"] != losses or not after["focused"]:
