@@ -1,4 +1,4 @@
-//! The settings window: devices and speech models. The page in `ui/settings.js`
+//! The settings window: devices, speech models and cleanup. The page in `ui/settings.js`
 //! draws what `View` holds and calls the commands here.
 
 use std::{
@@ -25,8 +25,9 @@ use crate::{
     changes::Changes,
     dictation::{Dictation, Source},
     hyprland, pill,
-    settings::{ChosenDevice, ModelFile, Store},
+    settings::{ChosenDevice, Cleanup, ModelFile, Store},
     speech::{DEAD_LEVEL, DEAD_TIME, Sound, Speech},
+    tagger::{self, Tagger},
 };
 
 const LABEL: &str = "settings";
@@ -55,6 +56,7 @@ struct View {
     models: Vec<ModelRow>,
     loading: Option<LoadingModel>,
     problem: Option<ModelProblem>,
+    cleanup: Cleanup,
 }
 
 #[derive(Serialize)]
@@ -111,6 +113,10 @@ pub fn commands() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         use_model,
         remove_model,
         hide_problem,
+        remove_sounds,
+        allow_scratch,
+        add_cleanup_model,
+        remove_cleanup_model,
         pill::set_button,
         open_models,
     ]
@@ -179,6 +185,7 @@ impl Parts {
             audio: self.audio.clone(),
             speech: self.speech.clone(),
             settings: self.settings.clone(),
+            tagger: Arc::new(Tagger::default()),
         }
     }
 
@@ -255,6 +262,7 @@ impl Parts {
                 reason: problem.reason,
                 still_using: in_use.as_deref().map(name),
             }),
+            cleanup: settings.cleanup,
         }
     }
 
@@ -418,21 +426,26 @@ fn play_test(parts: State<Parts>) -> Result<(), String> {
         .play(&devices.output(chosen.as_ref())?.name, heard)
 }
 
-#[tauri::command(async)]
-fn add_model(window: WebviewWindow, parts: State<Parts>) -> Result<(), String> {
+/// `None` when the user cancels.
+fn pick_file(
+    window: &WebviewWindow,
+    title: &'static str,
+    kind: &'static str,
+    pattern: &'static str,
+) -> Result<Option<PathBuf>, String> {
     let (picked, answer) = mpsc::channel();
     let parent = window.clone();
     let asked = window.run_on_main_thread(move || {
         let dialog = gtk::FileChooserNative::new(
-            Some("Add a model file"),
+            Some(title),
             parent.gtk_window().ok().as_ref(),
             gtk::FileChooserAction::Open,
             Some("Add"),
             Some("Cancel"),
         );
         let models = gtk::FileFilter::new();
-        models.set_name(Some("GGUF models"));
-        models.add_pattern("*.gguf");
+        models.set_name(Some(kind));
+        models.add_pattern(pattern);
         dialog.add_filter(models);
         let everything = gtk::FileFilter::new();
         everything.set_name(Some("All files"));
@@ -447,9 +460,14 @@ fn add_model(window: WebviewWindow, parts: State<Parts>) -> Result<(), String> {
         });
     });
     asked.map_err(|error| format!("Can't open the file picker: {error}"))?;
-    match answer.recv() {
-        Ok(Some(path)) => parts.load(&path),
-        _ => Ok(()),
+    Ok(answer.recv().unwrap_or_default())
+}
+
+#[tauri::command(async)]
+fn add_model(window: WebviewWindow, parts: State<Parts>) -> Result<(), String> {
+    match pick_file(&window, "Add a model file", "GGUF models", "*.gguf")? {
+        Some(path) => parts.load(&path),
+        None => Ok(()),
     }
 }
 
@@ -478,6 +496,39 @@ fn open_models(app: AppHandle, dictation: State<Dictation>) {
 #[tauri::command]
 fn hide_problem(parts: State<Parts>) {
     parts.speech.forget_problem();
+}
+
+#[tauri::command]
+fn remove_sounds(parts: State<Parts>, on: bool) -> Result<(), String> {
+    parts
+        .settings
+        .update(|settings| settings.cleanup.sounds = on)
+}
+
+#[tauri::command]
+fn allow_scratch(parts: State<Parts>, on: bool) -> Result<(), String> {
+    parts
+        .settings
+        .update(|settings| settings.cleanup.scratch = on)
+}
+
+#[tauri::command(async)]
+fn add_cleanup_model(window: WebviewWindow, parts: State<Parts>) -> Result<(), String> {
+    let picked = pick_file(&window, "Choose a cleanup model", "ONNX models", "*.onnx")?;
+    let Some(path) = picked else {
+        return Ok(());
+    };
+    tagger::check(&path)?;
+    parts
+        .settings
+        .update(|settings| settings.cleanup.model = Some(path))
+}
+
+#[tauri::command]
+fn remove_cleanup_model(parts: State<Parts>) -> Result<(), String> {
+    parts
+        .settings
+        .update(|settings| settings.cleanup.model = None)
 }
 
 #[cfg(test)]

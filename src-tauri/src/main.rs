@@ -1,5 +1,6 @@
 mod audio;
 mod changes;
+mod cleanup;
 mod control;
 mod dictation;
 mod hyprland;
@@ -8,6 +9,7 @@ mod pill;
 mod settings;
 mod settings_window;
 mod speech;
+mod tagger;
 
 use std::{
     env,
@@ -37,6 +39,7 @@ const FOUND_MODEL: &str = ".t3/userdata/speech/models/parakeet-unified-en-0.6b-Q
 
 fn main() -> ExitCode {
     let result = match env::args().nth(1) {
+        Some(command) if command == tagger::COMMAND => tagger::serve(),
         Some(command) => send(&command),
         None => run(false),
     };

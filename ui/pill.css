@@ -58,6 +58,7 @@ body {
 .words > span { margin-right: auto; flex: none; }
 .words span span { color: #94a2a1; white-space: pre; transition: color .3s; }
 .words span .ok { color: #f3f7f6; }
+.words span .cancelled { text-decoration: line-through; }
 .notice > span {
   flex: 0 1 auto;
   display: -webkit-box;

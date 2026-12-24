@@ -12,15 +12,19 @@ use std::{
 
 use crate::{
     audio::{Audio, Recording},
+    cleanup,
     hyprland::{self, Target},
     pill::Pill,
     settings::Store,
     speech::{NO_MODEL, NOT_LOADED, Speech, Words},
+    tagger::Tagger,
 };
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
 /// Long enough to reach the button with the mouse.
 const BUTTON_TIME: Duration = Duration::from_secs(8);
+/// How long crossed-out words stay after the rest is typed.
+const CANCELLED_TIME: Duration = Duration::from_millis(1500);
 const WORKING: &str = "Turning speech into text…";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,6 +80,7 @@ pub enum Source {
         audio: Arc<Audio>,
         speech: Arc<Speech>,
         settings: Arc<Store>,
+        tagger: Arc<Tagger>,
     },
     Texts(Mutex<Cycle<IntoIter<String>>>),
 }
@@ -156,6 +161,7 @@ impl Dictation {
             audio,
             speech,
             settings,
+            tagger,
         } = &*self.source
         else {
             state.words.settled = self.next_text();
@@ -165,18 +171,31 @@ impl Dictation {
             return Err(reason);
         }
         let devices = audio.devices();
-        let microphone = devices.microphone(settings.get().microphone.as_ref())?;
+        let settings = settings.get();
+        let microphone = devices.microphone(settings.microphone.as_ref())?;
         let (recording, sounds) = audio.record(&microphone.name);
         state.recording = Some(recording);
-        let (number, speech) = (state.number, speech.clone());
+        let (number, speech, tagger) = (state.number, speech.clone(), tagger.clone());
+        let choices = settings.cleanup;
         self.in_background(number, move |this| {
-            let text = speech.transcribe(&sounds, |words| this.show(number, words))?;
-            let settled = Words {
-                settled: text.clone(),
+            tagger.get_ready(choices.model.as_deref());
+            let heard = speech.transcribe(&sounds, |words| this.show(number, words))?;
+            let cleaned = cleanup::clean(&heard, &choices, |words| tagger.judge(words));
+            let settled = if cleaned.cancelled.is_empty() {
+                cleaned.text.clone()
+            } else {
+                heard.text
+            };
+            let words = Words {
+                settled,
+                cancelled: cleaned.cancelled,
                 ..Words::default()
             };
-            this.show(number, settled);
-            this.type_text(&text)
+            this.show(number, words);
+            if cleaned.text.is_empty() {
+                return Ok(());
+            }
+            this.type_text(&cleaned.text)
         });
         Ok(())
     }
@@ -256,8 +275,18 @@ impl Dictation {
         }
         if let Some(phase) = state.phase.after(event) {
             state.phase = phase;
-            state.words = Words::default();
-            self.pill.hide();
+            if std::mem::take(&mut state.words).cancelled.is_empty() {
+                self.pill.hide();
+                return;
+            }
+            let this = self.clone();
+            thread::spawn(move || {
+                thread::sleep(CANCELLED_TIME);
+                let state = this.state();
+                if state.number == number {
+                    this.pill.hide();
+                }
+            });
         }
     }
 
