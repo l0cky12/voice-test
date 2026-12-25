@@ -30,3 +30,5 @@ Status: partly built. The Models page shows the model in use, adds a model file 
 ### 3d. Optional cleanup
 
 Done means: In 20 test cases where the cleanup model changes a real word, the app keeps the original every time. Propose the model first.
+
+Status: built with one model, which comes with the app. The model only chooses words to remove, so it can't change a word. It can remove one that should stay. [cleanup.md](../cleanup.md) has the numbers. Downloading other cleanup models waits for 3a.

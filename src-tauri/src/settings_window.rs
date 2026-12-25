@@ -43,6 +43,7 @@ pub struct Parts {
     audio: Arc<Audio>,
     speech: Arc<Speech>,
     settings: Arc<Store>,
+    tagger: Arc<Tagger>,
     changes: Changes,
     newest_watch: Arc<AtomicU32>,
     test_recording: Arc<Mutex<Vec<f32>>>,
@@ -57,6 +58,7 @@ struct View {
     loading: Option<LoadingModel>,
     problem: Option<ModelProblem>,
     cleanup: Cleanup,
+    cleanup_models: &'static [tagger::Choice],
 }
 
 #[derive(Serialize)]
@@ -115,8 +117,7 @@ pub fn commands() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         hide_problem,
         remove_sounds,
         allow_scratch,
-        add_cleanup_model,
-        remove_cleanup_model,
+        choose_cleanup_model,
         pill::set_button,
         open_models,
     ]
@@ -168,12 +169,14 @@ impl Parts {
         audio: Arc<Audio>,
         speech: Arc<Speech>,
         settings: Arc<Store>,
+        tagger: Arc<Tagger>,
         changes: Changes,
     ) -> Self {
         Self {
             audio,
             speech,
             settings,
+            tagger,
             changes,
             newest_watch: Arc::default(),
             test_recording: Arc::default(),
@@ -185,7 +188,7 @@ impl Parts {
             audio: self.audio.clone(),
             speech: self.speech.clone(),
             settings: self.settings.clone(),
-            tagger: Arc::new(Tagger::default()),
+            tagger: self.tagger.clone(),
         }
     }
 
@@ -263,6 +266,7 @@ impl Parts {
                 still_using: in_use.as_deref().map(name),
             }),
             cleanup: settings.cleanup,
+            cleanup_models: tagger::MODELS,
         }
     }
 
@@ -426,26 +430,21 @@ fn play_test(parts: State<Parts>) -> Result<(), String> {
         .play(&devices.output(chosen.as_ref())?.name, heard)
 }
 
-/// `None` when the user cancels.
-fn pick_file(
-    window: &WebviewWindow,
-    title: &'static str,
-    kind: &'static str,
-    pattern: &'static str,
-) -> Result<Option<PathBuf>, String> {
+#[tauri::command(async)]
+fn add_model(window: WebviewWindow, parts: State<Parts>) -> Result<(), String> {
     let (picked, answer) = mpsc::channel();
     let parent = window.clone();
     let asked = window.run_on_main_thread(move || {
         let dialog = gtk::FileChooserNative::new(
-            Some(title),
+            Some("Add a model file"),
             parent.gtk_window().ok().as_ref(),
             gtk::FileChooserAction::Open,
             Some("Add"),
             Some("Cancel"),
         );
         let models = gtk::FileFilter::new();
-        models.set_name(Some(kind));
-        models.add_pattern(pattern);
+        models.set_name(Some("GGUF models"));
+        models.add_pattern("*.gguf");
         dialog.add_filter(models);
         let everything = gtk::FileFilter::new();
         everything.set_name(Some("All files"));
@@ -460,14 +459,9 @@ fn pick_file(
         });
     });
     asked.map_err(|error| format!("Can't open the file picker: {error}"))?;
-    Ok(answer.recv().unwrap_or_default())
-}
-
-#[tauri::command(async)]
-fn add_model(window: WebviewWindow, parts: State<Parts>) -> Result<(), String> {
-    match pick_file(&window, "Add a model file", "GGUF models", "*.gguf")? {
-        Some(path) => parts.load(&path),
-        None => Ok(()),
+    match answer.recv() {
+        Ok(Some(path)) => parts.load(&path),
+        _ => Ok(()),
     }
 }
 
@@ -512,23 +506,11 @@ fn allow_scratch(parts: State<Parts>, on: bool) -> Result<(), String> {
         .update(|settings| settings.cleanup.scratch = on)
 }
 
-#[tauri::command(async)]
-fn add_cleanup_model(window: WebviewWindow, parts: State<Parts>) -> Result<(), String> {
-    let picked = pick_file(&window, "Choose a cleanup model", "ONNX models", "*.onnx")?;
-    let Some(path) = picked else {
-        return Ok(());
-    };
-    tagger::check(&path)?;
-    parts
-        .settings
-        .update(|settings| settings.cleanup.model = Some(path))
-}
-
 #[tauri::command]
-fn remove_cleanup_model(parts: State<Parts>) -> Result<(), String> {
+fn choose_cleanup_model(parts: State<Parts>, model: Option<String>) -> Result<(), String> {
     parts
         .settings
-        .update(|settings| settings.cleanup.model = None)
+        .update(|settings| settings.cleanup.model = model)
 }
 
 #[cfg(test)]

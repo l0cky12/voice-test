@@ -1,6 +1,6 @@
 # Dictation app spec
 
-The owner agreed to these decisions on 2026-12-22. Ask before changing one.
+The owner agreed to these decisions on 2026-12-22, and to the cleanup ones on 2026-12-24. Ask before changing one.
 The look is in [mockup.html](mockup.html). Open it in a browser to see the live demo. Its transcripts are made up.
 
 ## What it does
@@ -16,7 +16,10 @@ Settings:
 - Change the shortcut inside the app. Press once to start and again to stop is the default. Hold to talk is an option.
 - Review before typing: off by default.
 - Recheck the audio when I stop: on when the Best model is in use.
-- Clean up punctuation and "um" with a small language model: off by default. It may change punctuation and remove filler words. It may not reword, add or drop anything else. Compare its output with the input in code, and keep the original if any other word changed.
+- Remove "um" and "uh": on by default. Plain code does it.
+- "Scratch that" removes what was said before it: off by default. With a cleanup model, the model chooses how much goes. Without one, the last sentence goes.
+- Cleanup model: off by default. Pick one from a short list of tested models. It removes "you know" and "I mean" when they're filler, and turns "Friday, no, Saturday" into "Saturday".
+- Cleanup only removes words. It never adds, rewords or reorders them. If the model fails or takes more than 250 ms, the app types the text without its changes. [cleanup.md](cleanup.md) has the measurements.
 
 Rules:
 - Skip the recheck when the app expects it to take more than 1 second. Work that out from the speed measured on this computer. Type the live text instead.
@@ -26,7 +29,7 @@ Rules:
 
 ## Models
 
-Every model runs through transcribe.cpp. Sizes are for the Q8_0 files. Errors are wrong words per 100 on LibriSpeech, which is clean audiobook speech, so a real microphone will do worse.
+Every speech model runs through transcribe.cpp. The cleanup model runs through ONNX Runtime, in a process of its own. Sizes are for the Q8_0 files. Errors are wrong words per 100 on LibriSpeech, which is clean audiobook speech, so a real microphone will do worse.
 
 | Choice | Model ID | Size | Errors | License |
 |---|---|---|---|---|
@@ -49,8 +52,9 @@ Text only, on this computer, deleted after 30 days. It has search, copy, pause, 
 
 ## Look
 
-- Follow the mockup: the pill, a plain main window with Audio, Models, History and Shortcut, light and dark. Audio isn't in the mockup. It has the microphone, its level, the output device and a sound test.
+- Follow the mockup: the pill, a plain main window with Audio, Models, Cleanup, History and Shortcut, light and dark. Audio and Cleanup aren't in the mockup. Audio has the microphone, its level, the output device and a sound test. Cleanup has the three cleanup settings.
 - The pill is dark in both modes and never takes keyboard focus. Clicks go through it to the window below, except on a button it shows.
+- The pill shows words that the speaker took back crossed out before the text is typed.
 - With no speech model, the pill shows an "Add a model" button for 8 seconds. If the model didn't load, the button says "Open Models". Both open the Models page.
 - Bundle the font. Don't load it from the internet.
 - Respect the system's reduced motion setting. Everything works from the keyboard.
@@ -122,7 +126,7 @@ Done means: a recorded 24 second clip shows words while it plays. The final text
 
 ### 3. Models
 
-Hardware check, recommendation, downloads, the Models screen, switching, and the optional cleanup model. Propose which cleanup model and runtime to use before building that part.
+Hardware check, recommendation, downloads, the Models screen, switching, and the optional cleanup model.
 
 Done means: starting with no models, one click downloads the recommended one and dictation works without a restart. A download cut off halfway resumes, and a damaged file is refused.
 

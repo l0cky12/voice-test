@@ -1,13 +1,15 @@
 # Cleaning up speech before typing it
 
-A recommendation, measured on 23 and 24 December 2026. The spec hasn't changed yet.
+What cleanup does and how well, measured on 23 and 24 December 2026.
 
-## What to ship
+## What it does
 
 1. **Plain code removes "um" and "uh". On by default.** It takes a few millionths of a second and changed none of 4,000 clean sentences.
-2. **"Scratch that" removes the sentence before it. Off by default.** Leave out "never mind", "delete that" and "forget that".
-3. **An optional 14 MB model removes "you know" and "I mean" when they're filler.** It only marks words to delete, and never writes text.
-4. **Keep "like", "sort of" and "kind of".** No model tested could remove them without also removing real uses.
+2. **An optional 14 MB model removes corrected words. Off by default.** "Meet me on Friday, no, Saturday" becomes "Meet me on Saturday". It also removes "you know" and "I mean" when they're filler. It only marks words to delete, and never writes text.
+3. **"Scratch that" removes what was said before it. Off by default.** With the model on, the model decides how much goes. Without it, the last sentence goes. "Never mind", "delete that" and "forget that" do nothing.
+4. **"Like", "sort of" and "kind of" stay.** No model tested could remove them without also removing real uses.
+
+The Cleanup page has a list of tested models. It has one model today, "Small", because larger ones weren't better.
 
 ## Word list
 
@@ -61,13 +63,12 @@ Only English was tested. Get counts from real speech before adding words for ano
 
 Scored against marks made by people, on recordings kept back from tuning. "One speaker" is one person acting out phone calls (DisfluencySpeech). "Meetings" has many speakers (AMI).
 
-| Phrases | Filler removed, one speaker | Real removed | Filler removed, meetings | Real removed |
+| Phrase | Filler removed, one speaker | Real removed | Filler removed, meetings | Real removed |
 | --- | --- | --- | --- | --- |
-| Plain code only | 0 of 93 | 0 of 71 | 0 of 235 | 0 of 431 |
-| Rule: phrase between commas | 61 of 93 | 0 of 71 | 33 of 235 | 8 of 431 |
-| **Plain code and the 14 MB model** | **75 of 93** | **1 of 71** | **44 of 235** | **17 of 431** |
+| you know | 60 of 63 | 0 of 2 | 61 of 71 | 16 of 32 |
+| I mean | 12 of 18 | 1 of 1 | 3 of 28 | 0 of 39 |
 
-These rows include "like", "sort of" and "kind of", which the model never removed. In meetings, "I mean" is weak: 2 of 28 fillers removed and 7 of 39 real uses lost. Some of those "real" uses read like filler, but the score follows the human marks. Plain code removed every marked "um" and "uh" in both sets, 613 of 613, and 33 more in the meetings that nobody had marked.
+Some of the "you know" uses marked real read like filler, but the score follows the human marks. "I mean" goes only when a comma, full stop or other mark follows it. That rule came after the first look at these recordings: before it, 7 of 39 real uses in meetings were lost. Plain code removed every marked "um" and "uh" in both sets, 613 of 613, and 33 more in the meetings that nobody had marked.
 
 Language models that pick words to delete, on the tuning transcripts:
 
@@ -81,7 +82,54 @@ Language models that pick words to delete, on the tuning transcripts:
 
 Asked for a yes or no on each phrase, with a cut-off strict enough to protect real words, they removed 0 to 2 fillers on the held-back set.
 
-**Clean sentences.** Plain code, with "scratch that" on, changed 0 of 4,000 (95% range 0 to 0.10%). The model changed 10 (0.25%, range 0.14 to 0.46%), all "you know" or "I mean". On another 48,396 sentences, plain code changed 28, each with a typed "um" or similar, and the model changed 0.
+**Clean sentences.** Plain code, with "scratch that" on, changed 0 of 4,000 (95% range 0 to 0.10%). The model changed 10 (0.25%, range 0.14 to 0.46%). On another 48,396 sentences, plain code changed 28, each with a typed "um" or similar, and the model changed 5.
+
+## Corrections
+
+Code looks for a correcting phrase: no, wait, sorry, actually, correction, I mean, I meant, hang on, hold on, make that, or rather, let me rephrase, let me start over. The model then chooses how far back the correction reaches, or that nothing was corrected. It acts only when it's at least 98% sure. It isn't shown a greeting such as "Hey Sam," at the start, because one made it fix half as many corrections and harm four times as many real sentences.
+
+The rules changed after some of these tests, so each table says which rules it measured.
+
+Scored once, on sentences nobody had tuned on:
+
+| Written test sentences | Right | Left as said | Wrong | Rules |
+| --- | --- | --- | --- | --- |
+| A correction inside a sentence | 117 of 150 | 27 | 6 | first |
+| A correction inside a sentence, second set | 38 of 60 | 21 | 1 | second |
+| A sentence that adds to the last one | 95 of 100 | | 5 | second |
+| A correction after a full stop: "It's on Friday. No, Saturday." | 25 of 50 | 25 | 0 | third |
+| The same, with other sentences before it | 24 of 30 | 6 | 0 | third |
+| A new sentence after a full stop, which must stay | 75 of 80 | | 5 | third |
+| "Scratch that", then new words for part of the sentence | 31 of 40 | 0 | 9 | third |
+| "Scratch that", then a new sentence | 28 of 30 | 0 | 2 | third |
+
+The shipped rules, on the same sentences after they had been seen:
+
+| Written test sentences | Right | Left as said | Wrong |
+| --- | --- | --- | --- |
+| A correction inside a sentence | 108 of 150 | 39 | 3 |
+| Real uses of these phrases | 192 of 200 | | 8 |
+| A new sentence after a full stop, which must stay | 76 of 80 | | 4 |
+| "Scratch that", then new words for part of the sentence | 36 of 40 | 0 | 4 |
+| "Scratch that", then a new sentence | 27 of 30 | 0 | 3 |
+
+The shipped rules differ from the third in two ways. "Just so you know" keeps its "you know", and "Scratch that. I mean Monday." replaces only the day.
+
+- **Most misses are safe.** More than one correction in four stays as said, and more when the speech model writes a full stop before the correction.
+- **Real words lost.** Of the 80 new sentences that must stay, three lost only "I mean" and one lost more: "Tomorrow we will paint the bedroom. Hold on, the paint has not arrived." became "Tomorrow we will paint the paint has not arrived."
+- **A finished sentence stays**, except after "scratch that", "let me rephrase" or "let me start over". So "I'll call Bob. Actually, I'll call Ann." is typed as said. Before this rule, 13 of 100 sentences that add something, such as "Send Bob the file. Wait, send him the link too.", went wrong.
+- **Recorded speech.** On 29 recorded corrections, 18 came out right, 11 stayed as said and none lost a wanted word. With "scratch that" on, 20 came out right. The first rules got 22 and 24. The finished sentence rule costs the difference, because the speech model often writes a full stop before "Sorry". One person read the corrections out, and an AI wrote them.
+- **Known mistakes.** "Make the heading blue, actually dark green" becomes "Make the dark green". "A dozen eggs, make that two dozen" becomes "a two dozen". "Scratch that. Make that four." removes the whole sentence before it.
+
+An AI wrote the test sentences and their right answers. No public recording of people correcting dictation was found.
+
+Larger models on the tuning sentences, with earlier rules:
+
+| Model | Corrections right, of 50 | "Scratch that" right, of 20 | Real uses harmed, of 80 |
+| --- | --- | --- | --- |
+| **14 MB** | 39 | 14 | 3 |
+| 33 MB | 37 | 12 | 4 |
+| 66 MB | 42 | 13 | 5 |
 
 ## Time and size
 
@@ -97,9 +145,11 @@ All from the owner's computer: Ryzen 9 5900X, RTX 3070, RX 6400. Times are middl
 | Qwen3 1.7B, processor | 1,107 MB | 3,191 MB | 1.0 s | 1,400 ms | 191 / 338 ms | 597 / 879 ms | 2,449 / 2,705 ms |
 | Qwen3 4B, RTX 3070 | 2,497 MB | 3,974 MB | 4.3 s | 303 ms | 53 / 108 ms | 129 / 193 ms | 455 / 665 ms |
 
+Dictations longer than 120 words go to the model in overlapping parts. The middle time was 19 ms for 560 words, 35 ms for 1,120, 68 ms for 2,240 and 117 ms for 4,480. At 2,240 words and more, 1 or 2 runs in 24 passed the 250 ms limit, and the text was typed without the model's changes.
+
 Short, medium and long are 10, 60 and 240 words for the language models, and 15, 82 and 252 word pieces for the 14 MB model. The 14 MB model wasn't tried on a graphics card.
 
-In a real window, the 24 second clip was typed 1.29 seconds after it ended with everything on (4 runs, 1.28 to 1.30, no wrong words). In an earlier comparison of 6 runs each, on and off both took about 1.28 seconds. The limit is 1.5.
+In a real window, the 24 second clip was typed 1.26 seconds after it ended with everything on, and 1.28 with everything off (the middle of five runs each). The limit is 1.5.
 
 ## "Scratch that"
 
@@ -107,7 +157,7 @@ It counts when each side has a sentence end or a pause of at least 0.4 seconds.
 
 | Phrase | Commands caught | Real uses cancelled, generated voices | Natural recordings cancelled |
 | --- | --- | --- | --- |
-| scratch that | 74 of 100 | 0 of 299 (0 to 1.3%) | 0 of 1 |
+| scratch that | 76 of 100 | 0 of 299 (0 to 1.3%), 1 with the model | 0 of 1 |
 | never mind | 30 of 50 | 1 of 144 | 21 of 123 |
 | delete that | 40 of 50 | 0 of 150 | 2 of 14 |
 | forget that | 36 of 50 | 0 of 150 | 2 of 93 |
@@ -116,12 +166,18 @@ This is weaker evidence than real people. About 27 million words of public speec
 
 It misses about one command in four, and then the words are typed as spoken. The language models caught 78 to 95 of 95 commands, but also cancelled 224 to 271 of 279 real uses.
 
-| What it removes | Said mid-dictation, of 124 | No pause between sentences, of 59 | Pause inside the sentence, of 59 |
-| --- | --- | --- | --- |
-| **Last sentence** | 116 right, 8 lost wanted words | 21 right, 37 lost | 36 right, 4 lost, 19 left some behind |
-| Since the last pause of 0.4 s | right only when every pause ends a sentence | 0 right | 0 right |
+How much it removes, on 192 generated recordings kept back from tuning:
 
-"Last sentence" goes wrong when the speech model leaves out the full stop between two sentences. A pause-only rule is worse because people pause inside sentences almost as often as between them: 42 against 54 pauses of 0.4 seconds or more in natural speech.
+| Who decides | Right | Lost wanted words | Left some behind |
+| --- | --- | --- | --- |
+| **The model**, first rules, scored once | 181 | 7 | 4 |
+| **The model**, shipped rules | 180 | 6 | 6 |
+| Last sentence, scored with the first rules | 131 | 53 | 8 |
+| Last sentence, scored with the shipped rules | 128 | 44 | 20 |
+
+The model's choice counts when it's at least 70% sure. Otherwise the last sentence goes. That cut-off was set after the first test, and 50% and 85% did about as well. In written sentences, 47 of 60 came out right, 10 stayed as said and 3 were wrong.
+
+"Last sentence" goes wrong when the speech model leaves out the full stop between two sentences. Going back to the last pause is worse, because people pause inside sentences almost as often as between them: 42 against 54 pauses of 0.4 seconds or more in natural speech.
 
 Said first, it removes only itself. Said twice in a row, it still removes one sentence. Misheard, the words are typed. It does nothing with a speech model that writes no capitals or full stops.
 
@@ -129,25 +185,19 @@ Said first, it removes only itself. Said twice in a row, it still removes one se
 
 - **Clean after Stop.** Cleaning settled words during speech removed up to 24 of 675 phrases that the full text would keep. Cleaning after Stop costs about 5 to 20 ms.
 - **Run the model in its own process.** A crash or hang there can't take the app down. transcribe.cpp and llama.cpp can't be linked together because 1,122 names clash. They work together when llama.cpp is a shared library, but the 14 MB model needs neither.
-- **Skip the model after 250 ms.** Even 1,700 words take about 130 ms.
-- **Broken models.** Eight faults were tried in a real window: killed, frozen, missing, a file that isn't a model, and four kinds of nonsense answer. A slow, crashing or endless answer was tried outside a window. The text always came out, without the model's changes. The one exception answers "delete everything", and it could only remove "you know".
+- **Skip the model after 250 ms.** The app then stops the model and types the text. The whole wait was 251 ms.
+- **Broken models.** Eight faults were tried in a real window: killed, frozen, missing, a file that isn't a model, and four kinds of nonsense answer. A slow, crashing or endless answer was tried outside a window. The text always came out, without the model's changes. A model that answers "delete everything" can delete wanted words when a correcting phrase is in the text. In the test it lost the first sentence. The app's own model is part of the app, so this takes a damaged file.
 
-Rejected: every language model, a larger tagger (no better), the `tract` runtime (slower, and it can't open the small file), and cleaning during speech.
+Rejected: every language model, larger taggers (no better), a retrained small one (more harm to real sentences), the `tract` runtime (slower, and it can't open the small file), and cleaning during speech.
 
 ## Known problems
 
-- The 14 MB model was trained for this test, on public recordings. It isn't published, so nobody can download it yet.
+- The 14 MB model was trained for this test, on public recordings. It comes with the app, so nothing is downloaded.
 - Its runtime adds about 30 MB to the app, which goes from 56 to 87 MB. I didn't check for other causes.
 - Under heavy load, three test dictations took 2.3 to 3.1 seconds. Repeats on a quieter computer took 0.65 to 0.82 seconds, with and without a broken model.
-- After the held-back "scratch that" test, a review found four mistakes in the rules, which are fixed. Replaying 3,725 clips changed one result, from cancelled to kept. The kept-back filler set had also been looked at once before the cut-off was chosen on other data.
-
-## Spec changes to make after the answers
-
-- Replace "Clean up punctuation and 'um' with a small language model: off by default" with the four points at the top. Punctuation cleanup goes, because the speech model already writes it.
-- Keep the rule that nothing is reworded. The design can't break it, because it only deletes.
-- "Every model runs through transcribe.cpp" becomes "every speech model".
-- Add a Cleanup page to the main window, and crossed-out words to the pill.
+- The model learned corrections from ordinary sentences changed by code, not from people correcting themselves.
+- After the held-back "scratch that" test, a review found four mistakes in the rules, which are fixed. Replaying 3,725 clips changed one result, from cancelled to kept. A second review found four more in the correction rules, and later checks found four others: a greeting, "It went well. Actually,", "Just so you know" and "Scratch that. I mean". All are fixed. The kept-back filler set had also been looked at once before the cut-off was chosen on other data.
 
 ## Sources
 
-[DisfluencySpeech](https://huggingface.co/datasets/amaai-lab/DisfluencySpeech) (Apache 2.0), [AMI](https://groups.inf.ed.ac.uk/ami/corpus/) (CC BY 4.0), [People's Speech](https://huggingface.co/datasets/MLCommons/peoples_speech) (CC BY and CC BY-SA), [FineWeb](https://huggingface.co/datasets/HuggingFaceFW/fineweb) (ODC-BY). [Wispr Flow](https://docs.wisprflow.ai/articles/5373093536-how-do-i-use-smart-formatting-and-backtrack) uses a language model for this and lists wrongly deleted words as a known problem.
+[DisfluencySpeech](https://huggingface.co/datasets/amaai-lab/DisfluencySpeech) (Apache 2.0), [AMI](https://groups.inf.ed.ac.uk/ami/corpus/) (CC BY 4.0), [People's Speech](https://huggingface.co/datasets/MLCommons/peoples_speech) (CC BY and CC BY-SA), [FineWeb](https://huggingface.co/datasets/HuggingFaceFW/fineweb) (ODC-BY), [Self-Correction Sentences](https://huggingface.co/datasets/Hebrish/Self-Correction-Sentences) (CC BY 4.0). [Wispr Flow](https://docs.wisprflow.ai/articles/5373093536-how-do-i-use-smart-formatting-and-backtrack) uses a language model for this and lists wrongly deleted words as a known problem.

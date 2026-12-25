@@ -71,21 +71,18 @@
 <div class="row check">
 <input type="checkbox" id="scratch" aria-describedby="scratch-note">
 <div>
-<label for="scratch">“Scratch that” removes the last sentence</label>
-<p class="note" id="scratch-note">Pause before and after you say it. English only.</p>
+<label for="scratch">“Scratch that” removes what you just said</label>
+<p class="note" id="scratch-note"></p>
 </div>
 </div>
 
-<div class="row test">
-<div>
-<h2>Filler model</h2>
-<p class="note" id="filler-note" role="status"></p>
+<div class="row">
+<label for="cleanup-model">Cleanup model</label>
+<select id="cleanup-model" aria-describedby="cleanup-model-note"></select>
+<p class="note" id="cleanup-model-note">Turns “Friday, no, Saturday” into “Saturday”, and removes “you know” and “I mean” when they add nothing. Runs on this computer. English only.</p>
 </div>
-<div class="actions">
-<button type="button" class="btn quiet" id="remove-filler">Remove</button>
-<button type="button" class="btn" id="add-filler">Choose a file</button>
-</div>
-</div>
+
+<p class="note trouble" id="cleanup-trouble" role="alert"></p>
 </section>
 </main>
 </body>

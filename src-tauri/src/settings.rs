@@ -30,8 +30,8 @@ pub struct Cleanup {
     pub sounds: bool,
     /// The sentence before "scratch that".
     pub scratch: bool,
-    /// A model that finds filler such as "you know".
-    pub model: Option<PathBuf>,
+    /// The `id` of one of `tagger::MODELS`.
+    pub model: Option<String>,
 }
 
 impl Default for Cleanup {

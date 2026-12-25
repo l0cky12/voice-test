@@ -1,6 +1,6 @@
-//! Asks a small model which words are filler. It runs in a process of its own, so
-//! a crash or a slow answer costs a dictation its cleanup and nothing else. Words
-//! go through pipes and are never saved.
+//! Asks a small model which words are filler or corrected. It runs in a process of
+//! its own, so a crash or a slow answer costs a dictation its cleanup and nothing
+//! else. Words go through pipes and are never saved.
 
 use std::{
     collections::HashMap,
@@ -18,24 +18,37 @@ use std::{
 };
 
 use ort::{session::Session, value::TensorRef};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use crate::NAME;
+use crate::{NAME, cleanup::Opinion};
 
 /// The first argument that makes this program the model's process.
-pub const COMMAND: &str = "find-filler";
+pub const COMMAND: &str = "judge-words";
 /// The text is typed without the model's changes after this.
 const ANSWER_TIME: Duration = Duration::from_millis(250);
-/// Loading takes about 0.1 s. A busy disk can take longer.
-const CHECK_TIME: Duration = Duration::from_secs(10);
 /// More threads than this were no faster.
 const THREADS: usize = 4;
-/// The model reads this much at once. It was trained on 256 pieces.
-const WINDOW_WORDS: usize = 120;
+/// The model was trained on this much at once.
 const WINDOW_PIECES: usize = 256;
 
-#[derive(Default)]
+/// The models the user can pick from. Each was measured before it got on this list.
+pub const MODELS: &[Choice] = &[Choice {
+    id: "small",
+    name: "Small",
+    bytes: 14_000_000,
+}];
+
+#[derive(Serialize)]
+pub struct Choice {
+    /// Saved in the settings, and the folder that holds `model.onnx` and
+    /// `tokenizer.json`.
+    id: &'static str,
+    name: &'static str,
+    bytes: u64,
+}
+
 pub struct Tagger {
+    folder: PathBuf,
     process: Mutex<Option<Process>>,
 }
 
@@ -47,42 +60,48 @@ struct Process {
 }
 
 impl Tagger {
+    /// `folder` has a folder for each of `MODELS`.
+    pub fn new(folder: PathBuf) -> Self {
+        Self {
+            folder,
+            process: Mutex::default(),
+        }
+    }
+
     /// Starts the model's process, unless it's already running.
-    pub fn get_ready(&self, model: Option<&Path>) {
+    pub fn get_ready(&self, model: Option<&str>) {
+        let known = MODELS.iter().find(|known| Some(known.id) == model);
+        let model = known.map(|known| self.folder.join(known.id).join("model.onnx"));
         let mut process = self.process.lock().unwrap_or_else(PoisonError::into_inner);
         let is_ready = process.as_mut().is_some_and(|process| {
-            Some(process.model.as_path()) == model && matches!(process.child.try_wait(), Ok(None))
+            Some(&process.model) == model.as_ref() && matches!(process.child.try_wait(), Ok(None))
         });
         if is_ready {
             return;
         }
         *process = model.and_then(|model| {
-            Process::start(model)
+            Process::start(&model)
                 .inspect_err(|error| eprintln!("{NAME}: cleanup model: {error}"))
                 .ok()
         });
     }
 
-    /// The chance that each word is filler, or `None` when there's no good answer
-    /// in time.
-    pub fn judge(&self, words: &[&str]) -> Option<Vec<f32>> {
+    /// An opinion of each word in each passage, or `None` when there's no good
+    /// answer in time.
+    pub fn judge(&self, passages: &[&[&str]]) -> Option<Vec<Vec<Opinion>>> {
         let mut process = self.process.lock().unwrap_or_else(PoisonError::into_inner);
-        let answer = process.as_ref()?.ask(words, ANSWER_TIME);
+        let answer = process.as_ref()?.ask(passages);
         if answer.is_none() {
             eprintln!("{NAME}: no usable answer from the cleanup model");
-            *process = None;
+            if let Some(mut stuck) = process.take() {
+                let _ = stuck.child.kill();
+                // On a busy computer, the process can take longer to end than its
+                // answer was allowed to.
+                thread::spawn(move || drop(stuck));
+            }
         }
         answer
     }
-}
-
-/// Tries a model that the user picked.
-pub fn check(model: &Path) -> Result<(), String> {
-    Process::start(model)
-        .ok()
-        .and_then(|process| process.ask(&["Hello"], CHECK_TIME))
-        .map(drop)
-        .ok_or_else(|| "This app can't use that file as a cleanup model.".into())
 }
 
 impl Process {
@@ -120,16 +139,23 @@ impl Process {
         })
     }
 
-    fn ask(&self, words: &[&str], time: Duration) -> Option<Vec<f32>> {
+    fn ask(&self, passages: &[&[&str]]) -> Option<Vec<Vec<Opinion>>> {
         self.questions
-            .send(serde_json::to_string(words).ok()?)
+            .send(serde_json::to_string(passages).ok()?)
             .ok()?;
-        let answer = self.answers.recv_timeout(time).ok()?;
-        let chances: Vec<f32> = serde_json::from_str(&answer).ok()?;
-        let is_sound = chances.len() == words.len()
-            && chances.iter().all(|chance| (0.0..=1.0).contains(chance));
-        is_sound.then_some(chances)
+        let answer = self.answers.recv_timeout(ANSWER_TIME).ok()?;
+        let opinions: Vec<_> = serde_json::from_str(&answer).ok()?;
+        answers(&opinions, passages).then_some(opinions)
     }
+}
+
+/// Whether there's a possible opinion of every word.
+fn answers(opinions: &[Vec<Opinion>], passages: &[&[&str]]) -> bool {
+    let is_possible = |word: &Opinion| (0.0..=1.0).contains(&word.filler);
+    opinions.len() == passages.len()
+        && opinions.iter().zip(passages).all(|(opinions, words)| {
+            opinions.len() == words.len() && opinions.iter().all(is_possible)
+        })
 }
 
 impl Drop for Process {
@@ -139,14 +165,16 @@ impl Drop for Process {
     }
 }
 
-/// The model's process. Reads a JSON list of words per line, writes a list of
-/// chances, and ends when the app closes the pipe.
+/// The model's process. Reads a JSON list of passages per line, writes the opinions
+/// of their words, and ends when the app closes the pipe.
 pub fn serve() -> Result<(), Box<dyn Error>> {
     let model = std::env::args_os().nth(2).ok_or("no model file")?;
     let mut model = Model::load(Path::new(&model))?;
     for line in io::stdin().lines() {
-        let words: Vec<String> = serde_json::from_str(&line?)?;
-        println!("{}", serde_json::to_string(&model.judge(&words)?)?);
+        let passages: Vec<Vec<String>> = serde_json::from_str(&line?)?;
+        let opinions = passages.iter().map(|words| model.judge(words));
+        let opinions = opinions.collect::<Result<Vec<_>, _>>()?;
+        println!("{}", serde_json::to_string(&opinions)?);
     }
     Ok(())
 }
@@ -169,12 +197,12 @@ impl Model {
         })
     }
 
-    fn judge(&mut self, words: &[String]) -> Result<Vec<f32>, Box<dyn Error>> {
-        let mut chances = Vec::with_capacity(words.len());
-        while chances.len() < words.len() {
+    fn judge(&mut self, words: &[String]) -> Result<Vec<Opinion>, Box<dyn Error>> {
+        let mut opinions = Vec::with_capacity(words.len());
+        while opinions.len() < words.len() {
             let mut ids = vec![self.pieces.start];
             let mut firsts = Vec::new();
-            for word in words[chances.len()..].iter().take(WINDOW_WORDS) {
+            for word in &words[opinions.len()..] {
                 let pieces = self.pieces.of(word);
                 if !firsts.is_empty() && ids.len() + pieces.len() >= WINDOW_PIECES {
                     break;
@@ -187,12 +215,15 @@ impl Model {
             let input = TensorRef::from_array_view(([1, ids.len()], &*ids))?;
             let output = self.session.run(ort::inputs![input])?;
             let (_, found) = output[0].try_extract_tensor::<f32>()?;
-            if found.len() != ids.len() {
+            if found.len() != 2 * ids.len() {
                 return Err("this isn't a model that judges words".into());
             }
-            chances.extend(firsts.iter().map(|first| found[*first]));
+            opinions.extend(firsts.iter().map(|first| Opinion {
+                filler: found[2 * first],
+                replaced: found[2 * first + 1],
+            }));
         }
-        Ok(chances)
+        Ok(opinions)
     }
 }
 
@@ -267,6 +298,23 @@ impl Pieces {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_has_a_possible_opinion_of_every_word() {
+        let passages: &[&[&str]] = &[&["Hi", "there."], &["Bye."]];
+        let word = |filler| Opinion {
+            filler,
+            replaced: -3.0,
+        };
+        assert!(answers(&[vec![word(0.0); 2], vec![word(1.0)]], passages));
+        assert!(!answers(&[vec![word(0.0); 2]], passages));
+        assert!(!answers(&[vec![word(0.0)], vec![word(0.0)]], passages));
+        assert!(!answers(&[vec![word(0.0); 2], vec![word(1.5)]], passages));
+        assert!(!answers(
+            &[vec![word(0.0); 2], vec![word(f32::NAN)]],
+            passages
+        ));
+    }
 
     #[test]
     fn words_split_into_the_longest_known_pieces() {

@@ -9,6 +9,6 @@
   },
   "bundle": {
     "icon": ["icons/icon.png"],
-    "resources": ["models/silero-vad.gguf", "models/silero-vad.LICENSE"]
+    "resources": ["models/silero-vad.gguf", "models/silero-vad.LICENSE", "models/cleanup/small/model.onnx", "models/cleanup/small/tokenizer.json", "models/cleanup/small/LICENSE"]
   }
 }

@@ -31,9 +31,11 @@ use pill::Pill;
 use settings::{Settings, Store};
 use settings_window::Parts;
 use speech::Speech;
+use tagger::Tagger;
 
 const NAME: &str = env!("CARGO_PKG_NAME");
 const SILENCE_MODEL: &str = "models/silero-vad.gguf";
+const CLEANUP_MODELS: &str = "models/cleanup";
 /// Another app's model, used in place until the user picks one.
 const FOUND_MODEL: &str = ".t3/userdata/speech/models/parakeet-unified-en-0.6b-Q8_0.gguf";
 
@@ -71,11 +73,15 @@ fn run(with_settings: bool) -> Result<(), Box<dyn Error>> {
 
     let changes = Changes::default();
     let detector = app.path().resolve(SILENCE_MODEL, BaseDirectory::Resource)?;
+    let cleanup_models = app
+        .path()
+        .resolve(CLEANUP_MODELS, BaseDirectory::Resource)?;
     let settings = Store::open(settings::file()?, changes.clone(), first_settings);
     let parts = Parts::new(
         Arc::new(Audio::start(changes.clone())),
         Arc::new(Speech::new(&detector, changes.clone())?),
         Arc::new(settings),
+        Arc::new(Tagger::new(cleanup_models)),
         changes,
     );
     parts.load_saved_model();

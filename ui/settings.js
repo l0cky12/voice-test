@@ -185,36 +185,29 @@ async function run(command, details) {
   }
 }
 
-const NO_FILLER_MODEL = "Optional. A small model on this computer that removes “you know” and “I mean” when they add nothing. English only.";
+const PAUSE = "Pause before and after you say it. English only.";
 
 function drawCleanup() {
-  const { cleanup } = view;
+  const { cleanup, cleanupModels: models } = view;
   if (!hasChanged("cleanup", cleanup)) return;
+  const chosen = models.find((model) => model.id === cleanup.model);
+  const options = models.map((model) => new Option(`${model.name} (${size(model.bytes)})`, model.id));
   $("sounds").checked = cleanup.sounds;
   $("scratch").checked = cleanup.scratch;
-  tellFillerModel();
-  $("remove-filler").hidden = !cleanup.model;
+  say("scratch-note", `${chosen ? "The cleanup model decides how much to remove" : "Removes the sentence before it"}. ${PAUSE}`);
+  $("cleanup-model").replaceChildren(new Option("Off", ""), ...options);
+  $("cleanup-model").value = chosen?.id ?? "";
 }
 
-function tellFillerModel() {
-  const { model } = view.cleanup;
-  tellFiller(model ? `Using ${model.split("/").pop()}.` : NO_FILLER_MODEL);
-}
-
-function tellFiller(note, isTrouble = false) {
-  say("filler-note", note);
-  $("filler-note").classList.toggle("trouble", isTrouble);
-}
-
-/** Runs a command of the Cleanup page and shows the page again if it fails. */
+/** Runs a command of the Cleanup page and shows the saved choices again if it fails. */
 async function change(command, details) {
-  tellFillerModel();
+  say("cleanup-trouble", "");
   try {
     await invoke(command, details);
   } catch (error) {
     delete drawn.cleanup;
     drawCleanup();
-    tellFiller(error, true);
+    say("cleanup-trouble", error);
   }
 }
 
@@ -257,11 +250,7 @@ $("test").addEventListener("click", test);
 $("add").addEventListener("click", () => view.loading === null && run("add_model"));
 $("sounds").addEventListener("change", () => change("remove_sounds", { on: $("sounds").checked }));
 $("scratch").addEventListener("change", () => change("allow_scratch", { on: $("scratch").checked }));
-$("add-filler").addEventListener("click", () => change("add_cleanup_model"));
-$("remove-filler").addEventListener("click", () => {
-  $("add-filler").focus();
-  change("remove_cleanup_model");
-});
+$("cleanup-model").addEventListener("change", () => change("choose_cleanup_model", { model: $("cleanup-model").value || null }));
 $("hide-problem").addEventListener("click", () => {
   $("problem").hidden = true;
   $("add").focus();
