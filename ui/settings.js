@@ -185,11 +185,38 @@ async function run(command, details) {
   }
 }
 
+const PAUSE = "Pause before and after you say it. English only.";
+
+function drawCleanup() {
+  const { cleanup, cleanupModels: models } = view;
+  if (!hasChanged("cleanup", cleanup)) return;
+  const chosen = models.find((model) => model.id === cleanup.model);
+  const options = models.map((model) => new Option(`${model.name} (${size(model.bytes)})`, model.id));
+  $("sounds").checked = cleanup.sounds;
+  $("scratch").checked = cleanup.scratch;
+  say("scratch-note", `${chosen ? "The cleanup model decides how much to remove" : "Removes the sentence before it"}. ${PAUSE}`);
+  $("cleanup-model").replaceChildren(new Option("Off", ""), ...options);
+  $("cleanup-model").value = chosen?.id ?? "";
+}
+
+/** Runs a command of the Cleanup page and shows the saved choices again if it fails. */
+async function change(command, details) {
+  say("cleanup-trouble", "");
+  try {
+    await invoke(command, details);
+  } catch (error) {
+    delete drawn.cleanup;
+    drawCleanup();
+    say("cleanup-trouble", error);
+  }
+}
+
 function draw() {
   drawPicker("microphone", view.microphone);
   drawPicker("output", view.output);
   drawNotes();
   drawModels();
+  drawCleanup();
 }
 
 function watch(page) {
@@ -221,6 +248,9 @@ choose("microphone", "choose_microphone");
 choose("output", "choose_output");
 $("test").addEventListener("click", test);
 $("add").addEventListener("click", () => view.loading === null && run("add_model"));
+$("sounds").addEventListener("change", () => change("remove_sounds", { on: $("sounds").checked }));
+$("scratch").addEventListener("change", () => change("allow_scratch", { on: $("scratch").checked }));
+$("cleanup-model").addEventListener("change", () => change("choose_cleanup_model", { model: $("cleanup-model").value || null }));
 $("hide-problem").addEventListener("click", () => {
   $("problem").hidden = true;
   $("add").focus();

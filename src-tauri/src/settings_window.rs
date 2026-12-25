@@ -1,4 +1,4 @@
-//! The settings window: devices and speech models. The page in `ui/settings.js`
+//! The settings window: devices, speech models and cleanup. The page in `ui/settings.js`
 //! draws what `View` holds and calls the commands here.
 
 use std::{
@@ -25,8 +25,9 @@ use crate::{
     changes::Changes,
     dictation::{Dictation, Source},
     hyprland, pill,
-    settings::{ChosenDevice, ModelFile, Store},
+    settings::{ChosenDevice, Cleanup, ModelFile, Store},
     speech::{DEAD_LEVEL, DEAD_TIME, Sound, Speech},
+    tagger::{self, Tagger},
 };
 
 const LABEL: &str = "settings";
@@ -42,6 +43,7 @@ pub struct Parts {
     audio: Arc<Audio>,
     speech: Arc<Speech>,
     settings: Arc<Store>,
+    tagger: Arc<Tagger>,
     changes: Changes,
     newest_watch: Arc<AtomicU32>,
     test_recording: Arc<Mutex<Vec<f32>>>,
@@ -55,6 +57,8 @@ struct View {
     models: Vec<ModelRow>,
     loading: Option<LoadingModel>,
     problem: Option<ModelProblem>,
+    cleanup: Cleanup,
+    cleanup_models: &'static [tagger::Choice],
 }
 
 #[derive(Serialize)]
@@ -111,6 +115,9 @@ pub fn commands() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         use_model,
         remove_model,
         hide_problem,
+        remove_sounds,
+        allow_scratch,
+        choose_cleanup_model,
         pill::set_button,
         open_models,
     ]
@@ -162,12 +169,14 @@ impl Parts {
         audio: Arc<Audio>,
         speech: Arc<Speech>,
         settings: Arc<Store>,
+        tagger: Arc<Tagger>,
         changes: Changes,
     ) -> Self {
         Self {
             audio,
             speech,
             settings,
+            tagger,
             changes,
             newest_watch: Arc::default(),
             test_recording: Arc::default(),
@@ -179,6 +188,7 @@ impl Parts {
             audio: self.audio.clone(),
             speech: self.speech.clone(),
             settings: self.settings.clone(),
+            tagger: self.tagger.clone(),
         }
     }
 
@@ -255,6 +265,8 @@ impl Parts {
                 reason: problem.reason,
                 still_using: in_use.as_deref().map(name),
             }),
+            cleanup: settings.cleanup,
+            cleanup_models: tagger::MODELS,
         }
     }
 
@@ -478,6 +490,27 @@ fn open_models(app: AppHandle, dictation: State<Dictation>) {
 #[tauri::command]
 fn hide_problem(parts: State<Parts>) {
     parts.speech.forget_problem();
+}
+
+#[tauri::command]
+fn remove_sounds(parts: State<Parts>, on: bool) -> Result<(), String> {
+    parts
+        .settings
+        .update(|settings| settings.cleanup.sounds = on)
+}
+
+#[tauri::command]
+fn allow_scratch(parts: State<Parts>, on: bool) -> Result<(), String> {
+    parts
+        .settings
+        .update(|settings| settings.cleanup.scratch = on)
+}
+
+#[tauri::command]
+fn choose_cleanup_model(parts: State<Parts>, model: Option<String>) -> Result<(), String> {
+    parts
+        .settings
+        .update(|settings| settings.cleanup.model = model)
 }
 
 #[cfg(test)]

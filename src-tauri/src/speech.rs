@@ -3,6 +3,7 @@
 use std::{
     fs::File,
     io::Read,
+    ops::Range,
     path::{Path, PathBuf},
     sync::{
         Mutex, MutexGuard, PoisonError,
@@ -18,7 +19,11 @@ use transcribe_cpp::{
     sys::TRANSCRIBE_EXT_KIND_PARAKEET_BUFFERED_STREAM,
 };
 
-use crate::{NAME, changes::Changes};
+use crate::{
+    NAME,
+    changes::Changes,
+    cleanup::{Heard, Pause},
+};
 
 /// Samples per second that the models take.
 pub const RATE: u32 = 16_000;
@@ -35,6 +40,13 @@ const SPEECH_STARTS: f32 = 0.5;
 const SPEECH_GOES_ON: f32 = 0.35;
 /// 32 ms frames. A shorter stretch is a click or a knock.
 const SHORTEST_SPEECH: u32 = 6;
+const FRAME: Duration = Duration::from_millis(32);
+/// A silence belongs after the words that had settled this long after its end.
+/// That was the right place for 96% of the pauses of 400 ms or more.
+const SETTLE_TIME: Duration = Duration::from_millis(250);
+/// The model takes sound in these steps, so that a computer that falls behind
+/// still puts the pauses in the same places.
+const STEP: usize = RATE as usize / 10;
 
 /// A live microphone always gives a little noise, so this is a muted one.
 pub const DEAD_LEVEL: f32 = 1e-5;
@@ -60,6 +72,8 @@ pub enum Sound {
 pub struct Loaded {
     pub path: PathBuf,
     pub live: bool,
+    /// It writes no other language.
+    english: bool,
     model: Model,
 }
 
@@ -145,18 +159,23 @@ impl Speech {
         self.changes.notify();
     }
 
-    /// Follows one dictation until `sounds` closes, then returns its text.
+    /// Follows one dictation until `sounds` closes, then returns what was said.
     /// `show` gets each new notice for the user, or `None` when all is well.
     pub fn transcribe(
         &self,
         sounds: &Receiver<Sound>,
         show: impl FnMut(Option<&'static str>),
-    ) -> Result<String, String> {
+    ) -> Result<Heard, String> {
         // Measured on 10 s of sound: 18 ms on one thread, 2.2 s on the default.
         let options = VadSessionOptions { n_threads: 1 };
         let detector = self.detector.vad_session_with(&options).map_err(explain)?;
         let mut ear = Ear::new(sounds, detector, show);
-        let Loaded { model, live, .. } = self.model_for(&mut ear)?;
+        let Loaded {
+            model,
+            live,
+            english,
+            ..
+        } = self.model_for(&mut ear)?;
         let mut session = model.session().map_err(explain)?;
         let text = if live {
             live_text(&model, &mut session, &mut ear)?
@@ -167,7 +186,11 @@ impl Speech {
         if text.is_empty() {
             return Err(ear.nothing_heard().into());
         }
-        Ok(text)
+        Ok(Heard {
+            text,
+            english,
+            pauses: ear.silences.between_words(),
+        })
     }
 
     fn model_for(&self, ear: &mut Ear<impl FnMut(Option<&'static str>)>) -> Result<Loaded, String> {
@@ -214,8 +237,10 @@ fn live_text(
     loop {
         let more = ear.listen()?;
         let sound = std::mem::take(&mut ear.unread);
-        if !sound.is_empty() {
-            stream.feed(&sound).map_err(explain)?;
+        for step in sound.chunks(STEP) {
+            stream.feed(step).map_err(explain)?;
+            let settled = stream.text().committed.split_whitespace().count();
+            ear.silences.settle(step.len(), settled);
         }
         if !more {
             break;
@@ -267,6 +292,7 @@ struct Ear<'a, Show> {
     unread: Vec<f32>,
     detector: VadSession,
     stretch: Stretch,
+    silences: Silences,
     heard: bool,
     lost: bool,
     ended: bool,
@@ -284,6 +310,7 @@ impl<'a, Show: FnMut(Option<&'static str>)> Ear<'a, Show> {
             unread: Vec::new(),
             detector,
             stretch: Stretch::default(),
+            silences: Silences::default(),
             heard: false,
             lost: false,
             ended: false,
@@ -333,6 +360,7 @@ impl<'a, Show: FnMut(Option<&'static str>)> Ear<'a, Show> {
     fn notice_speech(&mut self, probabilities: &[f32]) {
         for probability in probabilities {
             self.heard |= self.stretch.add(*probability);
+            self.silences.add(*probability);
         }
     }
 
@@ -385,6 +413,51 @@ impl Stretch {
     }
 }
 
+#[derive(Default)]
+struct Silences {
+    frames: u32,
+    quiet_from: Option<u32>,
+    found: Vec<Range<u32>>,
+    samples: usize,
+    /// How many words had settled after each step of sound.
+    settled: Vec<(Duration, usize)>,
+}
+
+impl Silences {
+    fn add(&mut self, probability: f32) {
+        if probability < SPEECH_GOES_ON {
+            self.quiet_from.get_or_insert(self.frames);
+        } else if probability >= SPEECH_STARTS
+            && let Some(start) = self.quiet_from.take()
+        {
+            self.found.push(start..self.frames);
+        }
+        self.frames += 1;
+    }
+
+    fn settle(&mut self, samples: usize, words: usize) {
+        self.samples += samples;
+        let time = Duration::from_millis(self.samples as u64 * 1000 / u64::from(RATE));
+        self.settled.push((time, words));
+    }
+
+    /// A model that isn't live tells nothing about when a word was said.
+    fn between_words(&self) -> Vec<Pause> {
+        if self.settled.is_empty() {
+            return Vec::new();
+        }
+        let pause = |silence: &Range<u32>| {
+            let by = FRAME * silence.end + SETTLE_TIME;
+            let steps = self.settled.partition_point(|(time, _)| *time <= by);
+            Pause {
+                after: steps.checked_sub(1).map_or(0, |step| self.settled[step].1),
+                time: FRAME * silence.len() as u32,
+            }
+        };
+        self.found.iter().map(pause).collect()
+    }
+}
+
 fn load(path: &Path) -> Result<Loaded, String> {
     check_file(path)?;
     let on = |backend| {
@@ -396,9 +469,15 @@ fn load(path: &Path) -> Result<Loaded, String> {
         if !model.roles().contains(Role::Asr) {
             return Ok(None);
         }
-        let live = model.capabilities()?.supports_streaming;
+        let abilities = model.capabilities()?;
+        let live = abilities.supports_streaming;
+        let english = !abilities.languages.is_empty()
+            && abilities
+                .languages
+                .iter()
+                .all(|language| language == "en" || language.starts_with("en-"));
         warm_up(&model, live)?;
-        Ok(Some((model, live)))
+        Ok(Some((model, live, english)))
     };
     // A graphics card can be too small or too old for a model the processor runs.
     let loaded: Result<_, Error> = on(Backend::Auto).or_else(|error| {
@@ -406,9 +485,10 @@ fn load(path: &Path) -> Result<Loaded, String> {
         on(Backend::Cpu)
     });
     match loaded {
-        Ok(Some((model, live))) => Ok(Loaded {
+        Ok(Some((model, live, english))) => Ok(Loaded {
             path: path.into(),
             live,
+            english,
             model,
         }),
         Ok(None) => Err("This model does something other than turn speech into text.".into()),
@@ -478,6 +558,28 @@ mod tests {
         assert!(heard(&[0.1, 0.6, 0.9, 0.9, 0.4, 0.8, 0.7, 0.1]));
         assert!(!heard(&[0.9, 0.9, 0.1].repeat(20)));
         assert!(!heard(&[0.4; 40]));
+    }
+
+    #[test]
+    fn a_pause_falls_between_the_words_around_it() {
+        let mut silences = Silences::default();
+        let (speech, quiet) = (0.9, 0.1);
+        // 640 ms of speech, 640 ms of silence, then speech again.
+        for frame in 0..60 {
+            silences.add(if (20..40).contains(&frame) {
+                quiet
+            } else {
+                speech
+            });
+        }
+        for step in 1..=20 {
+            silences.settle(STEP, if step <= 15 { 3 } else { 4 });
+        }
+        let pause = Pause {
+            after: 3,
+            time: Duration::from_millis(640),
+        };
+        assert_eq!(silences.between_words(), [pause]);
     }
 
     #[test]

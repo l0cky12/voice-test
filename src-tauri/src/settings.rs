@@ -1,4 +1,4 @@
-//! The choices that survive a restart: devices and speech models.
+//! The choices that survive a restart: devices, speech models and cleanup.
 
 use std::{
     env, fs, io,
@@ -19,6 +19,29 @@ pub struct Settings {
     pub output: Option<ChosenDevice>,
     pub model: Option<PathBuf>,
     pub models: Vec<ModelFile>,
+    pub cleanup: Cleanup,
+}
+
+/// What to take out of the text before it's typed.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
+pub struct Cleanup {
+    /// "Um", "uh" and the like.
+    pub sounds: bool,
+    /// The sentence before "scratch that".
+    pub scratch: bool,
+    /// The `id` of one of `tagger::MODELS`.
+    pub model: Option<String>,
+}
+
+impl Default for Cleanup {
+    fn default() -> Self {
+        Self {
+            sounds: true,
+            scratch: false,
+            model: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -114,6 +137,15 @@ mod tests {
             .update(|settings| settings.microphone = Some(microphone.clone()))
             .unwrap();
         assert_eq!(open(&file).get().microphone, Some(microphone));
+    }
+
+    #[test]
+    fn settings_from_before_cleanup_get_its_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        fs::write(&file, r#"{"models": []}"#).unwrap();
+        let cleanup = open(&file).get().cleanup;
+        assert!(cleanup.sounds && !cleanup.scratch && cleanup.model.is_none());
     }
 
     #[test]

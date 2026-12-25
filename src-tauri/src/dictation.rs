@@ -12,9 +12,11 @@ use std::{
 
 use crate::{
     audio::{Audio, Recording},
+    cleanup,
     pill::Pill,
     settings::Store,
     speech::{NO_MODEL, NOT_LOADED, Speech},
+    tagger::Tagger,
     target::Target,
 };
 
@@ -78,6 +80,7 @@ pub enum Source {
         audio: Arc<Audio>,
         speech: Arc<Speech>,
         settings: Arc<Store>,
+        tagger: Arc<Tagger>,
     },
     Texts(Mutex<Cycle<IntoIter<String>>>),
 }
@@ -150,6 +153,7 @@ impl Dictation {
             audio,
             speech,
             settings,
+            tagger,
         } = &*self.source
         else {
             return Ok(());
@@ -158,14 +162,21 @@ impl Dictation {
             return Err(reason);
         }
         let devices = audio.devices();
-        let microphone = devices.microphone(settings.get().microphone.as_ref())?;
+        let settings = settings.get();
+        let microphone = devices.microphone(settings.microphone.as_ref())?;
         let (recording, sounds) = audio.record(&microphone.name);
         state.recording = Some(recording);
-        let (number, speech) = (state.number, speech.clone());
+        let (number, speech, tagger) = (state.number, speech.clone(), tagger.clone());
+        let choices = settings.cleanup;
         self.in_background(number, move |this| {
-            let text = speech.transcribe(&sounds, |notice| {
+            tagger.get_ready(choices.model.as_deref());
+            let heard = speech.transcribe(&sounds, |notice| {
                 this.show(number, Phase::Listening, notice.unwrap_or(LISTENING));
             })?;
+            let text = cleanup::clean(&heard, &choices, |words| tagger.judge(words));
+            if text.is_empty() {
+                return Ok(());
+            }
             this.type_text(number, &text)
         });
         Ok(())
