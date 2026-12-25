@@ -145,11 +145,11 @@ All from the owner's computer: Ryzen 9 5900X, RTX 3070, RX 6400. Times are middl
 | Qwen3 1.7B, processor | 1,107 MB | 3,191 MB | 1.0 s | 1,400 ms | 191 / 338 ms | 597 / 879 ms | 2,449 / 2,705 ms |
 | Qwen3 4B, RTX 3070 | 2,497 MB | 3,974 MB | 4.3 s | 303 ms | 53 / 108 ms | 129 / 193 ms | 455 / 665 ms |
 
-Dictations longer than 120 words go to the model in overlapping parts. The middle time was 19 ms for 560 words, 35 ms for 1,120, 68 ms for 2,240 and 117 ms for 4,480. At 2,240 words and more, 1 or 2 runs in 24 passed the 250 ms limit, and the text was typed without the model's changes.
+Dictations longer than 120 words go to the model in overlapping parts. The middle time was 15 ms for 560 words, 33 ms for 1,120, 72 ms for 2,240 and 132 ms for 4,480, over 12 runs each. At 4,480 words, 1 run passed the 250 ms limit, and the text was typed without the model's changes.
 
 Short, medium and long are 10, 60 and 240 words for the language models, and 15, 82 and 252 word pieces for the 14 MB model. The 14 MB model wasn't tried on a graphics card.
 
-In a real window, the 24 second clip was typed 1.26 seconds after it ended with everything on, and 1.28 with everything off (the middle of five runs each). The limit is 1.5.
+In a real window, the 24 second clip was typed 1.25 seconds after it ended with everything on (four runs, 1.23 to 1.28). An earlier build took 1.28 with everything off (the middle of five runs). The limit is 1.5.
 
 ## "Scratch that"
 
@@ -194,7 +194,7 @@ Rejected: every language model, larger taggers (no better), a retrained small on
 
 - The 14 MB model was trained for this test, on public recordings. It comes with the app, so nothing is downloaded.
 - Its runtime adds about 30 MB to the app, which goes from 56 to 87 MB. I didn't check for other causes.
-- Under heavy load, three test dictations took 2.3 to 3.1 seconds. Repeats on a quieter computer took 0.65 to 0.82 seconds, with and without a broken model.
+- On an overloaded computer, dictation is slow. While other programs kept it busy, short dictations took 2.3 to 5.5 seconds and one 24 second clip took 14.8. The model gets at most 250 ms of that. On a quiet computer, 32 short dictations took 0.61 to 0.94 seconds, with a working, broken or missing model.
 - The model learned corrections from ordinary sentences changed by code, not from people correcting themselves.
 - After the held-back "scratch that" test, a review found four mistakes in the rules, which are fixed. Replaying 3,725 clips changed one result, from cancelled to kept. A second review found four more in the correction rules, and later checks found four others: a greeting, "It went well. Actually,", "Just so you know" and "Scratch that. I mean". All are fixed. The kept-back filler set had also been looked at once before the cut-off was chosen on other data.
 
