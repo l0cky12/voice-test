@@ -111,8 +111,8 @@ function size(bytes) {
 
 function modelRow(model, busy) {
   const row = element("li", "");
-  const words = model.live ? "Shows words while you speak." : "Can't show live words. They appear when you stop.";
-  const about = model.bytes === null ? "File not found." : `${size(model.bytes)}. ${words}`;
+  const speed = model.live ? "Works while you talk, so there's little wait." : "Starts when you stop, so long dictations take longer.";
+  const about = model.bytes === null ? "File not found." : `${size(model.bytes)}. ${speed}`;
   const text = element("div", "");
   text.append(element("h2", model.name), element("p", about, { className: "note" }));
   const actions = element("div", "", { className: "actions" });

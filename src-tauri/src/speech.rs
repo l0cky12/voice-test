@@ -13,7 +13,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde::Serialize;
 use transcribe_cpp::{
     Backend, Error, ExtSlot, Model, ModelOptions, ParakeetBufferedStreamOptions, Role, RunOptions,
     Session, Stream, StreamExtension, StreamOptions, VadSession, VadSessionOptions,
@@ -29,7 +28,7 @@ use crate::{
 /// Samples per second that the models take.
 pub const RATE: u32 = 16_000;
 
-/// Parakeet's live words come from windows of this much sound. Of the 11 sizes
+/// Parakeet's live text comes from windows of this much sound. Of the 11 sizes
 /// measured, this had the shortest delay among those with the fewest wrong words.
 const PARAKEET_WINDOW: ParakeetBufferedStreamOptions = ParakeetBufferedStreamOptions {
     left_ms: Some(5600),
@@ -56,8 +55,6 @@ const FIRST_SOUND_TIME: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(100);
 
 const LOADING: &str = "Loading the speech model. Keep talking.";
-const STILL_LOADING: &str = "Loading the speech model. Then your words are typed.";
-const WORDS_AT_END: &str = "Listening. Words appear when you stop.";
 const NO_SOUND: &str = "No sound from the microphone. Is it muted?";
 const LOST: &str = "Microphone unplugged. Stop to type what was heard.";
 const NOTHING_HEARD: &str = "No speech heard";
@@ -69,18 +66,6 @@ pub const NOT_LOADED: &str = "The speech model didn't load.";
 pub enum Sound {
     Samples(Vec<f32>),
     Lost(String),
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Words {
-    pub settled: String,
-    pub guess: String,
-    pub notice: Option<String>,
-    /// The label of a button that opens the Models page.
-    pub button: Option<&'static str>,
-    /// Positions of the settled words to cross out.
-    pub cancelled: Vec<usize>,
 }
 
 #[derive(Clone)]
@@ -175,10 +160,11 @@ impl Speech {
     }
 
     /// Follows one dictation until `sounds` closes, then returns what was said.
+    /// `show` gets each new notice for the user, or `None` when all is well.
     pub fn transcribe(
         &self,
         sounds: &Receiver<Sound>,
-        show: impl FnMut(Words),
+        show: impl FnMut(Option<&'static str>),
     ) -> Result<Heard, String> {
         // Measured on 10 s of sound: 18 ms on one thread, 2.2 s on the default.
         let options = VadSessionOptions { n_threads: 1 };
@@ -207,7 +193,7 @@ impl Speech {
         })
     }
 
-    fn model_for(&self, ear: &mut Ear<impl FnMut(Words)>) -> Result<Loaded, String> {
+    fn model_for(&self, ear: &mut Ear<impl FnMut(Option<&'static str>)>) -> Result<Loaded, String> {
         loop {
             let models = self.models();
             if let Some(loaded) = models.in_use {
@@ -217,9 +203,8 @@ impl Speech {
                 return Err(self.why_not_ready().unwrap_or_default());
             }
             if ear.listen()? {
-                ear.show("", "", Some(LOADING));
+                ear.show(Some(LOADING));
             } else {
-                ear.show("", "", Some(STILL_LOADING));
                 thread::sleep(POLL);
             }
         }
@@ -246,7 +231,7 @@ impl Speech {
 fn live_text(
     model: &Model,
     session: &mut Session,
-    ear: &mut Ear<impl FnMut(Words)>,
+    ear: &mut Ear<impl FnMut(Option<&'static str>)>,
 ) -> Result<String, String> {
     let mut stream = open_stream(model, session).map_err(explain)?;
     loop {
@@ -260,8 +245,7 @@ fn live_text(
         if !more {
             break;
         }
-        let text = stream.text();
-        ear.show(&text.committed, &text.tentative, None);
+        ear.show(None);
     }
     if !ear.heard {
         return Ok(String::new());
@@ -270,12 +254,12 @@ fn live_text(
     Ok(stream.text().full)
 }
 
-fn whole_text(session: &mut Session, ear: &mut Ear<impl FnMut(Words)>) -> Result<String, String> {
-    loop {
-        ear.show("", "", Some(WORDS_AT_END));
-        if !ear.listen()? {
-            break;
-        }
+fn whole_text(
+    session: &mut Session,
+    ear: &mut Ear<impl FnMut(Option<&'static str>)>,
+) -> Result<String, String> {
+    while ear.listen()? {
+        ear.show(None);
     }
     if !ear.heard {
         return Ok(String::new());
@@ -304,7 +288,7 @@ fn open_stream<'a>(model: &Model, session: &'a mut Session) -> Result<Stream<'a>
 struct Ear<'a, Show> {
     sounds: &'a Receiver<Sound>,
     show: Show,
-    shown: Words,
+    shown: Option<&'static str>,
     unread: Vec<f32>,
     detector: VadSession,
     stretch: Stretch,
@@ -317,12 +301,12 @@ struct Ear<'a, Show> {
     any_samples: bool,
 }
 
-impl<'a, Show: FnMut(Words)> Ear<'a, Show> {
+impl<'a, Show: FnMut(Option<&'static str>)> Ear<'a, Show> {
     fn new(sounds: &'a Receiver<Sound>, detector: VadSession, show: Show) -> Self {
         Self {
             sounds,
             show,
-            shown: Words::default(),
+            shown: None,
             unread: Vec::new(),
             detector,
             stretch: Stretch::default(),
@@ -380,7 +364,7 @@ impl<'a, Show: FnMut(Words)> Ear<'a, Show> {
         }
     }
 
-    fn show(&mut self, settled: &str, guess: &str, notice: Option<&'static str>) {
+    fn show(&mut self, notice: Option<&'static str>) {
         let trouble = if self.ended {
             None
         } else if self.lost {
@@ -388,20 +372,10 @@ impl<'a, Show: FnMut(Words)> Ear<'a, Show> {
         } else {
             self.is_dead().then_some(NO_SOUND)
         };
-        let (settled, guess) = if self.heard {
-            (settled, guess)
-        } else {
-            ("", "")
-        };
-        let words = Words {
-            settled: settled.into(),
-            guess: guess.into(),
-            notice: trouble.or(notice).map(Into::into),
-            ..Words::default()
-        };
-        if words != self.shown {
-            self.shown = words.clone();
-            (self.show)(words);
+        let notice = trouble.or(notice);
+        if notice != self.shown {
+            self.shown = notice;
+            (self.show)(notice);
         }
     }
 

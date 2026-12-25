@@ -24,13 +24,6 @@ pub struct Pause {
     pub time: Duration,
 }
 
-#[derive(Debug, Default, PartialEq)]
-pub struct Cleaned {
-    pub text: String,
-    /// Positions in the heard text of the words that the speaker took back.
-    pub cancelled: Vec<usize>,
-}
-
 /// What the model thinks of a word.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Opinion {
@@ -48,12 +41,6 @@ enum Fate {
     Cancelled,
     /// Replaced by what follows it, in the middle of a sentence too.
     Corrected,
-}
-
-impl Fate {
-    fn is_taken_back(self) -> bool {
-        matches!(self, Self::Cancelled | Self::Corrected)
-    }
 }
 
 /// Sounds that are a word in no language.
@@ -162,7 +149,7 @@ pub fn clean(
     heard: &Heard,
     choices: &Cleanup,
     judge: impl FnOnce(&[&[&str]]) -> Option<Vec<Vec<Opinion>>>,
-) -> Cleaned {
+) -> String {
     let heard_words: Vec<_> = heard.text.split_whitespace().collect();
     let sounds = if choices.sounds {
         sounds(&heard_words, heard.english)
@@ -171,10 +158,7 @@ pub fn clean(
     };
     let text = without(&heard_words, &sounds, heard.english);
     if !heard.english {
-        return Cleaned {
-            text,
-            cancelled: Vec::new(),
-        };
+        return text;
     }
     let words: Vec<_> = text.split_whitespace().collect();
     let pauses = without_sounds(&heard.pauses, &sounds);
@@ -233,10 +217,7 @@ pub fn clean(
             fates[start..correction.end].fill(Fate::Corrected);
         }
     }
-    Cleaned {
-        text: without(&words, &fates, heard.english),
-        cancelled: cancelled(&sounds, &fates),
-    }
+    without(&words, &fates, heard.english)
 }
 
 /// The pauses, counted in the words that stay.
@@ -438,30 +419,6 @@ fn greeting(words: &[&str]) -> usize {
         .take(NAME + 1)
         .position(|word| ends(word));
     hello + mark.unwrap_or(0)
-}
-
-/// The positions in the heard text of what was taken back, with the sounds inside it.
-fn cancelled(sounds: &[Fate], fates: &[Fate]) -> Vec<usize> {
-    let mut cancelled = Vec::new();
-    let mut sounds_since = Vec::new();
-    let mut fates = fates.iter();
-    let mut was_taken_back = false;
-    for (at, sound) in sounds.iter().enumerate() {
-        if *sound != Fate::Stays {
-            sounds_since.push(at);
-            continue;
-        }
-        let is_taken_back = fates.next().is_some_and(|fate| fate.is_taken_back());
-        if is_taken_back && was_taken_back {
-            cancelled.append(&mut sounds_since);
-        }
-        sounds_since.clear();
-        if is_taken_back {
-            cancelled.push(at);
-        }
-        was_taken_back = is_taken_back;
-    }
-    cancelled
 }
 
 /// Finds each "scratch that" said on its own, with the words that lead into it.
@@ -736,7 +693,7 @@ mod tests {
             english,
             ..Heard::default()
         };
-        clean(&heard, &only(|on| on.sounds = true), |_| None).text
+        clean(&heard, &only(|on| on.sounds = true), |_| None)
     }
 
     /// "/" marks a pause of half a second.
@@ -761,7 +718,7 @@ mod tests {
     }
 
     fn scratch(text: &str) -> String {
-        clean(&said(text), &only(|on| on.scratch = true), |_| None).text
+        clean(&said(text), &only(|on| on.scratch = true), |_| None)
     }
 
     fn with_model(on: &mut Cleanup) {
@@ -769,7 +726,7 @@ mod tests {
     }
 
     fn judged(text: &str, judge: impl FnOnce(&[&[&str]]) -> Option<Vec<Vec<Opinion>>>) -> String {
-        clean(&said(text), &only(with_model), judge).text
+        clean(&said(text), &only(with_model), judge)
     }
 
     /// A model that thinks these words are filler with this chance.
@@ -1014,9 +971,9 @@ mod tests {
         });
         let heard = said("Hi. Send it to Bob / no, scratch that / to Ann.");
         let some = replaced(&["to", "bob", "no", "scratch", "that"]);
-        assert_eq!(clean(&heard, &both, some).text, "Hi. Send it to Ann.");
-        assert_eq!(clean(&heard, &both, |_| None).text, "Hi. To Ann.");
-        assert_eq!(clean(&heard, &both, replaced(&[])).text, "Hi. To Ann.");
+        assert_eq!(clean(&heard, &both, some), "Hi. Send it to Ann.");
+        assert_eq!(clean(&heard, &both, |_| None), "Hi. To Ann.");
+        assert_eq!(clean(&heard, &both, replaced(&[])), "Hi. To Ann.");
     }
 
     #[test]
@@ -1052,7 +1009,7 @@ mod tests {
                 "Can you go? No, I can't.",
             ),
         ] {
-            let typed_now = clean(&said(text), &both, replaced(wrong)).text;
+            let typed_now = clean(&said(text), &both, replaced(wrong));
             assert_eq!(typed_now, typed, "{text}");
         }
     }
@@ -1157,8 +1114,8 @@ mod tests {
             ),
         ] {
             let bob = replaced(&["bob", "scratch", "that"]);
-            assert_eq!(clean(&said(text), &both, bob).text, typed);
-            assert_eq!(clean(&said(text), &both, |_| None).text, text);
+            assert_eq!(clean(&said(text), &both, bob), typed);
+            assert_eq!(clean(&said(text), &both, |_| None), text);
         }
     }
 
@@ -1176,18 +1133,6 @@ mod tests {
             typed,
             format!("{filling}Saturday {filling}Ann {filling}end.")
         );
-    }
-
-    #[test]
-    fn the_words_taken_back_are_counted_in_the_heard_text() {
-        let heard = said("Um, send it, uh, Friday, um, no, uh, Saturday.");
-        let choices = only(|on| {
-            on.sounds = true;
-            with_model(on);
-        });
-        let cleaned = clean(&heard, &choices, replaced(&["friday", "no"]));
-        assert_eq!(cleaned.text, "Send it, Saturday.");
-        assert_eq!(cleaned.cancelled, [4, 5, 6]);
     }
 
     #[test]

@@ -149,7 +149,7 @@ Dictations longer than 120 words go to the model in overlapping parts. The middl
 
 Short, medium and long are 10, 60 and 240 words for the language models, and 15, 82 and 252 word pieces for the 14 MB model. The 14 MB model wasn't tried on a graphics card.
 
-In a real window, the 24 second clip was typed 1.25 seconds after it ended with everything on (four runs, 1.23 to 1.28). An earlier build took 1.28 with everything off (the middle of five runs). The limit is 1.5.
+In a real window, the 24 second clip was typed 1.25 seconds after it ended with everything on (four runs, 1.23 to 1.28). An earlier build took 1.28 with everything off (the middle of five runs). The limit is 1.5. Those builds typed more slowly than the app does now. One run since then, with the default settings, took 0.41 seconds. I haven't timed everything on since.
 
 ## "Scratch that"
 
@@ -194,7 +194,7 @@ Rejected: every language model, larger taggers (no better), a retrained small on
 
 - The 14 MB model was trained for this test, on public recordings. It comes with the app, so nothing is downloaded.
 - Its runtime adds about 30 MB to the app, which goes from 56 to 87 MB. I didn't check for other causes.
-- On an overloaded computer, dictation is slow. While other programs kept it busy, short dictations took 2.3 to 5.5 seconds and one 24 second clip took 14.8. The model gets at most 250 ms of that. On a quiet computer, 32 short dictations took 0.61 to 0.94 seconds, with a working, broken or missing model.
+- On an overloaded computer, dictation is slow. While other programs kept it busy, short dictations took 2.3 to 5.5 seconds and one 24 second clip took 14.8. The model gets at most 250 ms of that. On a quiet computer, 32 short dictations took 0.61 to 0.94 seconds, with a working, broken or missing model. All of these were measured before typing got faster.
 - The model learned corrections from ordinary sentences changed by code, not from people correcting themselves.
 - After the held-back "scratch that" test, a review found four mistakes in the rules, which are fixed. Replaying 3,725 clips changed one result, from cancelled to kept. A second review found four more in the correction rules, and later checks found four others: a greeting, "It went well. Actually,", "Just so you know" and "Scratch that. I mean". All are fixed. The kept-back filler set had also been looked at once before the cut-off was chosen on other data.
 

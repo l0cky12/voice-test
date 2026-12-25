@@ -1,4 +1,5 @@
 mod audio;
+mod backlog;
 mod changes;
 mod cleanup;
 mod control;
@@ -10,6 +11,7 @@ mod settings;
 mod settings_window;
 mod speech;
 mod tagger;
+mod target;
 
 use std::{
     env,

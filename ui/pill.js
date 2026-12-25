@@ -1,47 +1,13 @@
 const { invoke } = window.__TAURI__.core;
 
 // The app calls this each time the pill changes.
-function show(phase, { settled, guess, notice, button, cancelled }) {
+function show(phase, message, button) {
+  document.getElementById("pill").className = `pill ${phase}`;
+  document.getElementById("message").textContent = message;
   const openModels = document.getElementById("open-models");
   openModels.hidden = !button;
   openModels.textContent = button;
   placeButton();
-  document.getElementById("pill").className = `pill ${phase}`;
-  const line = document.getElementById("words");
-  line.parentElement.classList.toggle("notice", Boolean(notice));
-  if (notice) {
-    line.textContent = notice;
-    return;
-  }
-  // Words keep their element, so a guess fades to white when it settles.
-  const spans = line.children;
-  let count = 0;
-  for (const { 0: word, index } of (settled + guess).matchAll(/\S+\s*/g)) {
-    if (!count && !spans.length) line.textContent = "";
-    const isCancelled = cancelled.includes(count);
-    const span = spans[count++] ?? line.appendChild(document.createElement("span"));
-    if (span.textContent !== word) span.textContent = word;
-    const isSettled = index + word.trimEnd().length <= settled.length;
-    span.className = isCancelled ? "cancelled" : isSettled ? "ok" : "";
-  }
-  if (!count) line.textContent = "";
-  while (spans.length > count) spans[count].remove();
-  if (cancelled.length) cutAfter(cancelled, line);
-
-  const edge = Math.floor(line.parentElement.getBoundingClientRect().left);
-  for (const span of spans) {
-    span.style.visibility = span.getBoundingClientRect().left < edge ? "hidden" : "";
-  }
-}
-
-/** The pill shows the end of the line, so end it where the crossed-out words are still in view. */
-function cutAfter(cancelled, line) {
-  const spans = line.children;
-  const { left } = spans[cancelled[0]].getBoundingClientRect();
-  const right = left + line.parentElement.clientWidth;
-  let end = cancelled.at(-1) + 1;
-  while (spans[end]?.getBoundingClientRect().right <= right) end++;
-  while (spans[end]) spans[end].remove();
 }
 
 let placed = "null";
@@ -61,6 +27,8 @@ function placeButton() {
 }
 
 addEventListener("resize", placeButton);
+// The font can arrive after the button is placed, and then the button moves.
+document.fonts.addEventListener("loadingdone", placeButton);
 addEventListener("DOMContentLoaded", () => {
   document.getElementById("open-models").addEventListener("click", () => invoke("open_models"));
 });

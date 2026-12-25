@@ -26,6 +26,7 @@ from run import active_window, running_app, text_window, wait_for
 MOST_WRONG = 0.05
 MOST_SECONDS = 1.5
 MICROPHONE = "test-microphone"
+SETTLE = 0.5
 
 PIPEWIRE = """
 context.properties = { module.x11.bell = false module.jackdbus-detect = false module.portal = false module.rt = false }
@@ -99,7 +100,13 @@ def dictate(app, window, env, sound):
         sys.exit("stopped: the test window isn't the active one, and typing would go elsewhere")
     app.ask("toggle")
     status = wait_for("the text", lambda: (now := app.ask("status")) != "typing" and now)
-    return window.ask("get")["text"], status, time.monotonic() - ended
+    text, arrived = window.ask("get")["text"], time.monotonic()
+    # A busy window can still have keys to read when the app is done.
+    while time.monotonic() < arrived + SETTLE:
+        time.sleep(0.02)
+        if (now := window.ask("get")["text"]) != text:
+            text, arrived = now, time.monotonic()
+    return text, status, arrived - ended
 
 
 def words(text):

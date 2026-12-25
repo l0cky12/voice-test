@@ -1,16 +1,16 @@
 # Dictation app spec
 
 The owner agreed to these decisions on 2026-12-22, and to the cleanup ones on 2026-12-24. Ask before changing one.
-The look is in [mockup.html](mockup.html). Open it in a browser to see the live demo. Its transcripts are made up.
+The look is in [mockup.html](mockup.html). Open it in a browser to see the live demo. Its transcripts are made up. On 2026-12-23 the owner asked for the pill to stop showing what you say, which the mockup still does. The same day they asked for the text to go to the window that was active when you stopped, even if you've moved on, and without the clipboard.
 
 ## What it does
 
-A desktop dictation app. You press a shortcut, talk, and press it again. The text lands in whatever app you were using. Speech is turned into text on the computer, never online.
+A desktop dictation app. You press a shortcut, talk, and press it again. The text lands in the app you were using when you stopped, and you can work in another window meanwhile. Speech is turned into text on the computer, never online.
 
 1. The shortcut opens a small dark pill at the bottom of the screen with a waveform.
-2. Words appear in the pill as you speak. Grey words are still a guess. Settled words are white.
-3. After you stop, a second model rechecks the audio if this computer can handle it. Words it corrected turn green.
-4. The app types the final text into the focused window, then offers Undo.
+2. The pill says what the app is doing, such as "Listening…" or "Typing…". It never shows what you say.
+3. After you stop, a second model rechecks the audio if this computer can handle it.
+4. The app types the final text into the window that was active when you stopped, then offers Undo.
 
 Settings:
 - Change the shortcut inside the app. Press once to start and again to stop is the default. Hold to talk is an option.
@@ -35,12 +35,12 @@ Every speech model runs through transcribe.cpp. The cleanup model runs through O
 |---|---|---|---|---|
 | Light | `moonshine-streaming-medium` | 295 MB | 2.16 | MIT |
 | Balanced | `parakeet-unified-en-0.6b` | 731 MB | 1.6 | NVIDIA Open Model License |
-| Best | Balanced for live words, plus `cohere-transcribe-2.0` for the recheck | 731 MB + 2,352 MB | 1.37 after the recheck | adds Apache-2.0 |
+| Best | Balanced while you talk, plus `cohere-transcribe-2.0` for the recheck | 731 MB + 2,352 MB | 1.37 after the recheck | adds Apache-2.0 |
 
 - Best shows its full download, about 3.1 GB, less any part already on disk.
 - `cohere-transcribe-2.0` can't stream, so it can only do the recheck. `cohere-transcribe-2.0-nano` (528 MB) is worth measuring as a lighter recheck.
 - The full list includes `moonshine-streaming-tiny` (50 MB, 4.52 errors) for very weak computers. For other languages it includes `nemotron-3.5-asr-streaming-0.6b` (751 MB, 32 languages, streams), `parakeet-tdt-0.6b-v3` (739 MB, 25 languages) and `whisper-large-v3-turbo` (886 MB, 100 languages).
-- A model without the `streaming` capability can't show live words. Say so in the list.
+- A model without the `streaming` capability only starts when you stop, so a long dictation takes longer. Say so in the list.
 - Files are at `huggingface.co/handy-computer/<model ID>-gguf`, named `<model ID>-Q8_0.gguf`.
 - Each transcribe.cpp release has a `catalog.db` with sizes, languages, licenses, capabilities and speeds. Build the model list from it. It has no NVIDIA speeds, so measure on the computer itself.
 
@@ -54,7 +54,6 @@ Text only, on this computer, deleted after 30 days. It has search, copy, pause, 
 
 - Follow the mockup: the pill, a plain main window with Audio, Models, Cleanup, History and Shortcut, light and dark. Audio and Cleanup aren't in the mockup. Audio has the microphone, its level, the output device and a sound test. Cleanup has the three cleanup settings.
 - The pill is dark in both modes and never takes keyboard focus. Clicks go through it to the window below, except on a button it shows.
-- The pill shows words that the speaker took back crossed out before the text is typed.
 - With no speech model, the pill shows an "Add a model" button for 8 seconds. If the model didn't load, the button says "Open Models". Both open the Models page.
 - Bundle the font. Don't load it from the internet.
 - Respect the system's reduced motion setting. Everything works from the keyboard.
@@ -84,6 +83,12 @@ Tests, in a Hyprland session you aren't typing in:
     python3 tests/typing/run.py
     python3 tests/speech/run.py          # plays a clip into a fake microphone, silently
 
+These two press keys and lock the screen, so they only run in a Hyprland session nested in another:
+
+    cargo build --release --workspace --bins --examples
+    python3 tests/typing/stops.py
+    python3 tests/typing/background.py
+
 ### Known traps
 
 - Don't use `wtype`. On Hyprland it can type wrong characters into XWayland windows, and there are reports of the same in native windows when the text has many different characters. It's the main suspect for the owner's current dictation tool typing random letters and numbers. That was never reproduced, so don't treat it as proven.
@@ -100,7 +105,7 @@ Tests, in a Hyprland session you aren't typing in:
 - Downloads: `src-tauri/src/managers/model/download.rs`
 - Model list: `src-tauri/src/catalog/`, `scripts/sync-catalog.ts`
 
-For live words, see `bindings/rust/transcribe-cpp/examples/streaming.rs` in [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
+For live text, see `bindings/rust/transcribe-cpp/examples/streaming.rs` in [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp).
 
 ## The owner's computer
 
@@ -120,9 +125,9 @@ Done means: a test types 20 texts, including `QA abc 123`, `3:15`, `$1,204.50`, 
 
 ### 2. Speech
 
-Microphone, live words, recheck, the 1 second rule. Until downloads exist, the user adds a model file in the settings window.
+Microphone, live text, recheck, the 1 second rule. Until downloads exist, the user adds a model file in the settings window.
 
-Done means: a recorded 24 second clip shows words while it plays. The final text is typed within 1.5 seconds of the end. The old setup took 3.3 seconds to transcribe a clip that long. A second test with a slow recheck types the live text instead.
+Done means: the text of a recorded 24 second clip is typed within 1.5 seconds of the end, and the pill never shows it. The old setup took 3.3 seconds to transcribe a clip that long. A second test with a slow recheck types the live text instead.
 
 ### 3. Models
 
