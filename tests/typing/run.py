@@ -79,7 +79,7 @@ class App:
 
 
 @contextmanager
-def running_app(**extra):
+def running_app(stderr=None, **extra):
     """Starts a copy with its own socket and settings, so other running copies don't matter."""
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
     with tempfile.TemporaryDirectory() as directory:
@@ -90,7 +90,7 @@ def running_app(**extra):
             "XDG_DATA_HOME": directory,
             "WAYLAND_DISPLAY": str(runtime / os.environ["WAYLAND_DISPLAY"]),
         } | extra
-        process = subprocess.Popen([APP], env=env)
+        process = subprocess.Popen([APP], env=env, stderr=stderr)
         try:
             app = App(env)
             wait_for("the app", lambda: app.ask("status") == "idle")

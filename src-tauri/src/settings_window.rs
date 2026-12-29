@@ -118,6 +118,7 @@ pub fn commands() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         remove_sounds,
         allow_scratch,
         choose_cleanup_model,
+        crate::marks::drawn,
         pill::set_button,
         open_models,
     ]

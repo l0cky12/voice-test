@@ -58,6 +58,7 @@ impl Pill {
         let script = format!("show('{phase}', {message}, {button})");
         self.report(self.window.eval(script));
         self.report(self.window.show());
+        crate::marks::mark("pill asked");
     }
 
     pub fn hide(&self) {

@@ -61,7 +61,7 @@ Text only, on this computer, deleted after 30 days. It has search, copy, pause, 
 ## How it's built
 
 - Tauri 2 with a Rust core and a web front end.
-- The `transcribe-cpp` Rust crate, 0.6.0 when this was written. CPU and Vulkan ship by default. The NVIDIA CUDA build is about 258 MB, so leave it out unless measurements show it's worth it.
+- The `transcribe-cpp` Rust crate, 0.6.0 when this was written. CPU and Vulkan ship by default. The NVIDIA CUDA build is about 258 MB, so leave it out unless measurements show it's worth it. `patches/` adds one function to it, `Stream::preview`, which gives the text that stopping now would give. The app uses it to have the text ready before the key is pressed.
 - Sound goes through PipeWire directly, with the `pipewire` crate. The numbers behind this and the next two choices are in [issue 2](issues/2-speech.md#measurements).
 - Models run on the graphics card through Vulkan, and on the processor if that fails.
 - Silero VAD, a 1 MB model that ships with the app, decides whether anyone spoke.
@@ -73,6 +73,7 @@ Text only, on this computer, deleted after 30 days. It has search, copy, pause, 
 
 On Arch, building needs these packages besides Rust, GTK 3, WebKitGTK 4.1 and gtk-layer-shell: `clang cmake pipewire shaderc spirv-headers vulkan-headers vulkan-icd-loader`.
 
+    scripts/get-engine.sh                # once, and after a change in patches/
     cargo build --release
     target/release/voice-test settings   # opens the settings window
     scripts/add-launcher.sh              # adds it to the app launcher
@@ -82,6 +83,7 @@ Tests, in a Hyprland session you aren't typing in:
     cargo test
     python3 tests/typing/run.py
     python3 tests/speech/run.py          # plays a clip into a fake microphone, silently
+    python3 tests/speed/run.py           # times each stage of a dictation
 
 These two press keys and lock the screen, so they only run in a Hyprland session nested in another:
 
@@ -111,7 +113,7 @@ For live text, see `bindings/rust/transcribe-cpp/examples/streaming.rs` in [tran
 
 Arch Linux, Hyprland 0.57, PipeWire, Ryzen 9 5900X, 62 GB RAM, RTX 3070 8 GB and a second AMD card.
 
-Super+R is set to run this app's installed copy, `~/.local/bin/voice-test toggle`. It falls back to the owner's older script, `~/.config/hypr/scripts/voice-dictation`, when that copy isn't there. `voice-test.service` starts the app at login. Rebuilding doesn't update the installed copy. Leave the older script and the rest of `~/.config/hypr` alone. The finished app must spot a shortcut that's taken and ask before taking it over.
+Super+R runs the owner's script, `~/.config/hypr/scripts/voice-dictation`. It runs this app's installed `~/.local/bin/voice-test-toggle`, then `voice-test toggle`, and the older Hyprvoice where neither is there. `voice-test-toggle` does the same as `voice-test toggle`, without the time it takes to load the app's libraries. `voice-test.service` starts the app at login. Rebuilding doesn't update the installed copy. Leave the script and the rest of `~/.config/hypr` alone. The finished app must spot a shortcut that's taken and ask before taking it over.
 
 ## Steps
 
