@@ -1,0 +1,114 @@
+diff --color -ruN a/transcribe-cpp/src/session.rs b/transcribe-cpp-0.6.0/src/session.rs
+--- a/transcribe-cpp/src/session.rs
++++ b/transcribe-cpp/src/session.rs
+@@ -550,6 +550,20 @@
+         Ok(StreamUpdate::from_raw(&update))
+     }
+ 
++    /// The text that `finalize` would give now. The stream goes on as if this
++    /// was never called. Only buffered Parakeet streams can do this.
++    pub fn preview(&mut self) -> Result<String> {
++        let ptr = self.session.ptr;
++        let mut text: *const std::os::raw::c_char = std::ptr::null();
++        self.session.model.with_compute(None, |_| {
++            check(
++                unsafe { sys::transcribe_parakeet_stream_preview(ptr, &mut text) },
++                "stream preview",
++            )
++            .map(|()| unsafe { std::ffi::CStr::from_ptr(text) }.to_string_lossy().into_owned())
++        })?
++    }
++
+     /// Abandon the stream and return the session to idle (clears all snapshot
+     /// state). Releases the model's compute lease (the stream is no longer
+     /// active), so other sessions of the model can proceed without waiting for
+diff --color -ruN a/transcribe-cpp-sys/bindings/rust/sys/src/transcribe_sys.rs b/transcribe-cpp-sys-0.6.0/bindings/rust/sys/src/transcribe_sys.rs
+--- a/transcribe-cpp-sys/bindings/rust/sys/src/transcribe_sys.rs
++++ b/transcribe-cpp-sys/bindings/rust/sys/src/transcribe_sys.rs
+@@ -2239,3 +2239,10 @@
+         out_trace: *mut transcribe_whisper_chunk_trace,
+     ) -> transcribe_status;
+ }
++
++unsafe extern "C" {
++    pub fn transcribe_parakeet_stream_preview(
++        session: *mut transcribe_session,
++        text: *mut *const ::std::os::raw::c_char,
++    ) -> transcribe_status;
++}
+diff --color -ruN a/transcribe-cpp-sys/src/arch/parakeet/model.cpp b/transcribe-cpp-sys-0.6.0/src/arch/parakeet/model.cpp
+--- a/transcribe-cpp-sys/src/arch/parakeet/model.cpp
++++ b/transcribe-cpp-sys/src/arch/parakeet/model.cpp
+@@ -4228,6 +4228,51 @@
+     return false;
+ }
+ 
++// What stream_finalize would give now, with the stream left as it was. Finalize
++// writes nothing else that the next chunk reads: every chunk builds its own
++// window and graph from the retained PCM.
++transcribe_status stream_preview(transcribe_session * session, std::string & text) {
++    auto * pc = static_cast<ParakeetSession *>(session);
++    auto * pm = static_cast<ParakeetModel *>(pc->model);
++    const int64_t total = static_cast<int64_t>(pc->stream_pcm_buffer.size());
++    if (!pc->buf_active || !pm->mel.has_value() || total == 0) {
++        return TRANSCRIBE_ERR_NOT_IMPLEMENTED;
++    }
++
++    const auto ctx_left      = pc->buf_ctx_left;
++    const auto ctx_chunk     = pc->buf_ctx_chunk;
++    const auto ctx_right     = pc->buf_ctx_right;
++    const auto next_read     = pc->buf_next_audio_read;
++    const auto initialized   = pc->buf_initialized;
++    const auto chunk_step    = pc->buf_chunk_step;
++    const auto decoder       = pc->stream_dec_state;
++    const auto n_raw_tokens  = pc->raw_tokens.size();
++
++    const transcribe_status st = emit_buffered_chunk(pc, pm, total - next_read, /*is_last_chunk=*/true,
++                                                     static_cast<int64_t>(pc->buf_samples_right));
++    if (st == TRANSCRIBE_OK) {
++        std::vector<int32_t> ids;
++        for (const auto & token : pc->raw_tokens) {
++            if (pc->stream_run_params.keep_special_tags || !is_strippable_special(pm->tok, token.id)) {
++                ids.push_back(token.id);
++            }
++        }
++        text = pm->tok.decode(ids.data(), static_cast<int>(ids.size()));
++        normalize_transcript_whitespace(text);
++    }
++
++    pc->buf_ctx_left        = ctx_left;
++    pc->buf_ctx_chunk       = ctx_chunk;
++    pc->buf_ctx_right       = ctx_right;
++    pc->buf_next_audio_read = next_read;
++    pc->buf_initialized     = initialized;
++    pc->buf_chunk_step      = chunk_step;
++    pc->stream_dec_state    = decoder;
++    // The decoder only appends.
++    pc->raw_tokens.resize(n_raw_tokens);
++    return st;
++}
++
+ }  // namespace
+ 
+ // `extern const` forces external linkage (a namespace-scope const object
+@@ -4276,3 +4321,20 @@
+     p->chunk_ms = -1;
+     p->right_ms = -1;
+ }
++
++// The text lasts until the next preview on this thread.
++extern "C" TRANSCRIBE_API transcribe_status transcribe_parakeet_stream_preview(struct transcribe_session * session,
++                                                                               const char **               text) {
++    if (session == nullptr || text == nullptr || session->stream_state != TRANSCRIBE_STREAM_ACTIVE ||
++        session->model == nullptr || session->model->arch != &transcribe::parakeet::arch) {
++        return TRANSCRIBE_ERR_NOT_IMPLEMENTED;
++    }
++    static thread_local std::string preview;
++    try {
++        const transcribe_status st = transcribe::parakeet::stream_preview(session, preview);
++        *text                      = preview.c_str();
++        return st;
++    } catch (const std::bad_alloc &) {
++        return TRANSCRIBE_ERR_OOM;
++    }
++}

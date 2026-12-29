@@ -5,3 +5,5 @@ node_modules
 /proof/
 /src-tauri/gen
 __pycache__
+/engine
+/engine.*

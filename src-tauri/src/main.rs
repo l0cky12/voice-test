@@ -6,6 +6,7 @@ mod control;
 mod dictation;
 mod hyprland;
 mod layer_shell;
+mod marks;
 mod pill;
 mod settings;
 mod settings_window;
@@ -102,7 +103,10 @@ fn run(with_settings: bool) -> Result<(), Box<dyn Error>> {
                 settings_window::open(&handle, None);
             }
             instance.serve(|request| match request {
-                Request::Toggle => dictation.toggle().to_string(),
+                Request::Toggle => {
+                    marks::mark("toggle");
+                    dictation.toggle().to_string()
+                }
                 Request::Status => dictation.status(),
                 Request::Settings => settings_window::open(&handle, None).into(),
             });

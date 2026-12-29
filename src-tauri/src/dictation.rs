@@ -13,6 +13,7 @@ use std::{
 use crate::{
     audio::{Audio, Recording},
     cleanup,
+    marks::mark,
     pill::Pill,
     settings::Store,
     speech::{NO_MODEL, NOT_LOADED, Speech},
@@ -173,7 +174,9 @@ impl Dictation {
             let heard = speech.transcribe(&sounds, |notice| {
                 this.show(number, Phase::Listening, notice.unwrap_or(LISTENING));
             })?;
+            mark("words");
             let text = cleanup::clean(&heard, &choices, |words| tagger.judge(words));
+            mark("clean");
             if text.is_empty() {
                 return Ok(());
             }
@@ -252,6 +255,7 @@ impl Dictation {
         if let Some(phase) = state.phase.after(event) {
             state.phase = phase;
             self.pill.hide();
+            mark("hidden");
         }
     }
 

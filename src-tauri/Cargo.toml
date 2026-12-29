@@ -4,6 +4,16 @@ name = "voice-test"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+default-run = "voice-test"
+
+[[bin]]
+name = "voice-test"
+path = "src/main.rs"
+
+# Starts with the app's name too. The shortcut runs it.
+[[bin]]
+name = "voice-test-toggle"
+path = "src/bin/toggle.rs"
 
 [build-dependencies]
 tauri-build = "2.6"

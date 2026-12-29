@@ -1,3 +1,8 @@
 [workspace]
 members = ["crates/typing", "src-tauri"]
 resolver = "3"
+
+# scripts/get-engine.sh puts these there.
+[patch.crates-io]
+transcribe-cpp = { path = "engine/transcribe-cpp" }
+transcribe-cpp-sys = { path = "engine/transcribe-cpp-sys" }

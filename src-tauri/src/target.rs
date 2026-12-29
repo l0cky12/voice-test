@@ -12,6 +12,7 @@ use typing::{Chunk, Keyboard, Stroke};
 use crate::{
     backlog::{Backlog, Connections},
     hyprland::{Session, refused},
+    marks::mark,
 };
 
 /// Keys sent in one go. Hyprland does nothing else meanwhile, so more would
@@ -151,6 +152,7 @@ return table.concat({ window.address, window.stable_id, window.pid, tostring(win
                 match answer {
                     Answer::Typed { active } => {
                         rest = after;
+                        mark("keys");
                         hands_off = active;
                         if wait.locked {
                             wait.more(WAIT_LOCKED);

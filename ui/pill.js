@@ -8,6 +8,7 @@ function show(phase, message, button) {
   openModels.hidden = !button;
   openModels.textContent = button;
   placeButton();
+  requestAnimationFrame(() => setTimeout(() => invoke("drawn")));
 }
 
 let placed = "null";

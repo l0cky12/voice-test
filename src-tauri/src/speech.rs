@@ -23,6 +23,7 @@ use crate::{
     NAME,
     changes::Changes,
     cleanup::{Heard, Pause},
+    marks::mark,
 };
 
 /// Samples per second that the models take.
@@ -47,6 +48,21 @@ const SETTLE_TIME: Duration = Duration::from_millis(250);
 /// The model takes sound in these steps, so that a computer that falls behind
 /// still puts the pauses in the same places.
 const STEP: usize = RATE as usize / 10;
+
+/// People finish talking before they press the key. So while they're quiet, the
+/// app gets the text ready that it would type if they stopped now. Once that has
+/// stayed the same for `SURE_AFTER`, it keeps it until they speak again.
+///
+/// Replayed on 294 stops in the pauses of 41 recordings of unscripted speech,
+/// this had a text ready for 185 of them, all with the same words as a real stop.
+/// Keeping the first text instead changed the words in 5% of its uses.
+const QUIET_FRAMES: u32 = 2;
+const SURE_AFTER: usize = RATE as usize / 5;
+const READY_EVERY: usize = STEP;
+/// Until it's sure, a text is only good for this much more sound.
+const READY_LASTS: usize = RATE as usize * 3 / 20;
+/// The model leaves this much silence for later once a text is sure.
+const LONGEST_REST: usize = RATE as usize;
 
 /// A live microphone always gives a little noise, so this is a muted one.
 pub const DEAD_LEVEL: f32 = 1e-5;
@@ -234,24 +250,77 @@ fn live_text(
     ear: &mut Ear<impl FnMut(Option<&'static str>)>,
 ) -> Result<String, String> {
     let mut stream = open_stream(model, session).map_err(explain)?;
+    mark("model ready");
+    let mut ready: Option<Ready> = None;
+    let mut fed = 0;
     loop {
         let more = ear.listen()?;
+        if ear.quiet.was_broken() {
+            ready = None;
+        }
+        let new = fed + ear.unread.len() - ready.as_ref().map_or(0, |ready| ready.at);
+        if let Some(ready) = &ready {
+            if !more && (ready.is_sure() || new <= READY_LASTS) {
+                return Ok(ready.text.clone());
+            }
+            // A stop would have to wait for the model to go through the silence.
+            if more && ready.is_sure() && ear.unread.len() < LONGEST_REST {
+                continue;
+            }
+        }
         let sound = std::mem::take(&mut ear.unread);
+        let began = Instant::now();
         for step in sound.chunks(STEP) {
             stream.feed(step).map_err(explain)?;
             let settled = stream.text().committed.split_whitespace().count();
             ear.silences.settle(step.len(), settled);
         }
+        fed += sound.len();
         if !more {
             break;
         }
         ear.show(None);
+        // The model just ran, so the user may have stopped meanwhile.
+        if began.elapsed() > FRAME {
+            continue;
+        }
+        let due = ready
+            .as_ref()
+            .is_none_or(|ready| !ready.is_sure() && fed - ready.at >= READY_EVERY);
+        if ear.heard && ear.quiet.frames >= QUIET_FRAMES && due {
+            let text = stream.preview().ok();
+            // The first word can take the model a moment longer than the detector.
+            let text = text.filter(|text| !text.trim().is_empty());
+            ready = text.map(|text| Ready {
+                since: match ready {
+                    Some(before) if before.text == text => before.since,
+                    _ => fed,
+                },
+                text,
+                at: fed,
+            });
+        }
     }
     if !ear.heard {
         return Ok(String::new());
     }
+    mark("fed");
     stream.finalize().map_err(explain)?;
     Ok(stream.text().full)
+}
+
+/// The text to type if the user stops now.
+struct Ready {
+    text: String,
+    /// How much sound it covers, and how much the first one like it did.
+    at: usize,
+    since: usize,
+}
+
+impl Ready {
+    fn is_sure(&self) -> bool {
+        self.at - self.since >= SURE_AFTER
+    }
 }
 
 fn whole_text(
@@ -294,6 +363,7 @@ struct Ear<'a, Show> {
     stretch: Stretch,
     silences: Silences,
     heard: bool,
+    quiet: Quiet,
     lost: bool,
     ended: bool,
     started: Instant,
@@ -312,6 +382,7 @@ impl<'a, Show: FnMut(Option<&'static str>)> Ear<'a, Show> {
             stretch: Stretch::default(),
             silences: Silences::default(),
             heard: false,
+            quiet: Quiet::default(),
             lost: false,
             ended: false,
             started: Instant::now(),
@@ -335,6 +406,7 @@ impl<'a, Show: FnMut(Option<&'static str>)> Ear<'a, Show> {
                     let last = self.detector.stream_flush().map_err(explain)?;
                     self.notice_speech(&last.probs);
                     self.ended = true;
+                    mark("closed");
                     return Ok(false);
                 }
             }
@@ -347,6 +419,9 @@ impl<'a, Show: FnMut(Option<&'static str>)> Ear<'a, Show> {
     }
 
     fn take_in(&mut self, samples: Vec<f32>) -> Result<(), String> {
+        if !self.any_samples {
+            mark("first sound");
+        }
         self.any_samples = true;
         if samples.iter().any(|sample| sample.abs() > DEAD_LEVEL) {
             self.alive = Some(Instant::now());
@@ -361,6 +436,7 @@ impl<'a, Show: FnMut(Option<&'static str>)> Ear<'a, Show> {
         for probability in probabilities {
             self.heard |= self.stretch.add(*probability);
             self.silences.add(*probability);
+            self.quiet.add(*probability);
         }
     }
 
@@ -410,6 +486,30 @@ impl Stretch {
             0
         };
         self.frames >= SHORTEST_SPEECH
+    }
+}
+
+#[derive(Default)]
+struct Quiet {
+    /// How many frames in a row had no speech.
+    frames: u32,
+    broken: bool,
+}
+
+impl Quiet {
+    fn add(&mut self, probability: f32) {
+        if probability < SPEECH_GOES_ON {
+            self.frames += 1;
+        } else {
+            self.frames = 0;
+            self.broken = true;
+        }
+    }
+
+    /// Whether there was speech since the last call, however short. A word can
+    /// come and go while the model is busy.
+    fn was_broken(&mut self) -> bool {
+        std::mem::take(&mut self.broken)
     }
 }
 
@@ -558,6 +658,17 @@ mod tests {
         assert!(heard(&[0.1, 0.6, 0.9, 0.9, 0.4, 0.8, 0.7, 0.1]));
         assert!(!heard(&[0.9, 0.9, 0.1].repeat(20)));
         assert!(!heard(&[0.4; 40]));
+    }
+
+    #[test]
+    fn a_word_that_came_and_went_still_breaks_the_quiet() {
+        let mut quiet = Quiet::default();
+        [0.1, 0.1, 0.1].map(|p| quiet.add(p));
+        assert!(!quiet.was_broken());
+        [0.6, 0.1, 0.1, 0.1].map(|p| quiet.add(p));
+        assert!(quiet.frames >= QUIET_FRAMES);
+        assert!(quiet.was_broken());
+        assert!(!quiet.was_broken());
     }
 
     #[test]

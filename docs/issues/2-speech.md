@@ -104,6 +104,18 @@ Parakeet turns sound into words in pieces. It hears one piece plus some sound af
 
 0.5% is one word and 1.0% is two, so the sizes hardly differ in errors. The app uses the fastest one with a single wrong word.
 
+### Time from the key to the text
+
+Made on 2026-12-29 with an 11 word clip and a fake microphone, 6 runs each, with the stops spread over the model's 320 ms cycle. Middle value in milliseconds, with the range in brackets.
+
+| | Before | Text ready early |
+|---|---|---|
+| Shortcut's command reaches the app | 51 [37-205] | 1.3 [0.8-2.8] |
+| All typed, stopped 0.6 to 0.9 s after the last word | 110 [105-216] | 18 [18-18] |
+| All typed, stopped 0.25 to 0.5 s after the last word | 132 [128-205] | 77 [25-171] |
+
+The last step of the model took about 85 ms, twice as long as in the table above. The graphics card slows down while someone talks, because the model only uses it in short bursts.
+
 ### cpal or PipeWire
 
 Five rounds each with fake microphones. Both recorded the chosen microphone every time and noticed it going away within 21 ms. PipeWire won because cpal didn't list virtual microphones, such as noise removers, and mixed output devices into its list. Pulling out a real USB plug wasn't tested.
