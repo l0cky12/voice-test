@@ -91,8 +91,7 @@ def has_microphone(env):
 
 def dictate(app, window, env, sound):
     window.ask("clear")
-    if app.ask("toggle") != "listening":
-        sys.exit(f"the app didn't start listening: {app.ask('status')}")
+    app.start()
     stay = "{ node.dont-fallback=true node.dont-reconnect=true }"
     subprocess.run(["pw-play", "--target", f"{MICROPHONE}-feed", "-P", stay, sound], env=env, check=True)
     ended = time.monotonic()

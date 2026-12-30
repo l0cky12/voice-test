@@ -23,6 +23,8 @@ BACKENDS = {"wayland": "GdkWaylandDisplay", "x11": "X11Display"}
 TEXTS = f"{NAME.upper().replace('-', '_')}_TEXTS"
 TIMEOUT = 15
 SETTLE = 2
+# Longer than `REACTION_TIME` in the app.
+PRESS_GAP = 0.7
 
 
 def wait_for(what, check):
@@ -63,10 +65,17 @@ class App:
         reply = subprocess.run([APP, command], env=self.env, capture_output=True, text=True, timeout=TIMEOUT)
         return reply.stdout.strip()
 
+    def start(self):
+        """Starts a dictation. The app ignores presses too soon after the last one."""
+        for _ in range(3):
+            if self.ask("toggle") == "listening":
+                return
+            time.sleep(PRESS_GAP)
+        sys.exit(f"the app didn't start listening: {self.ask('status')}")
+
     def dictate(self, target):
         """One dictation. Returns whether the pill was on screen for it."""
-        if self.ask("toggle") != "listening":
-            sys.exit("the app didn't start listening")
+        self.start()
         wait_for("the pill", pill_on_screen)
         if active_window() != target:
             sys.exit("stopped: the test window isn't the active one, and typing would go elsewhere")

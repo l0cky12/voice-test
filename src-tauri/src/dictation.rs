@@ -6,11 +6,12 @@ use std::{
     iter::Cycle,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
     vec::IntoIter,
 };
 
 use crate::{
+    NAME,
     audio::{Audio, Recording},
     cleanup,
     marks::mark,
@@ -24,6 +25,10 @@ use crate::{
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
 /// Long enough to reach the button with the mouse.
 const BUTTON_TIME: Duration = Duration::from_secs(8);
+/// Nobody reacts to the end of a dictation faster than this. A press that comes
+/// sooner was meant to stop it, so it must not start a new one. Nor must the
+/// rest of a burst of presses, each this soon after the one before.
+const REACTION_TIME: Duration = Duration::from_millis(500);
 const LISTENING: &str = "Listening…";
 const WORKING: &str = "Turning speech into text…";
 const TYPING: &str = "Typing…";
@@ -93,6 +98,8 @@ struct State {
     message: String,
     recording: Option<Recording>,
     target: Option<Result<Target, &'static str>>,
+    /// When the last dictation ended, or the last press ignored since then.
+    ended: Option<Instant>,
 }
 
 impl Dictation {
@@ -103,6 +110,7 @@ impl Dictation {
             message: String::new(),
             recording: None,
             target: None,
+            ended: None,
         };
         Self {
             pill,
@@ -120,12 +128,23 @@ impl Dictation {
         }
     }
 
-    /// Starts listening, or stops and types what was heard.
+    /// Starts listening, or stops and types what was heard. Logs what each press
+    /// did, because a press that seems to do nothing leaves no other trace.
     pub fn toggle(&self) -> Phase {
         let mut state = self.state();
+        if state
+            .ended
+            .is_some_and(|ended| ended.elapsed() < REACTION_TIME)
+        {
+            eprintln!("{NAME}: press ignored: too soon after the last dictation");
+            state.ended = Some(Instant::now());
+            return state.phase;
+        }
         let Some(phase) = state.phase.after(Event::Toggle) else {
+            eprintln!("{NAME}: press ignored: {}", state.message);
             return state.phase;
         };
+        eprintln!("{NAME}: press: {phase}");
         state.phase = phase;
         if phase == Phase::Typing {
             // Before the reply, so a window switched to after it isn't the target.
@@ -221,8 +240,10 @@ impl Dictation {
 
     fn fail(&self, state: &mut State, message: String) {
         if let Some(phase) = state.phase.after(Event::Failed) {
+            eprintln!("{NAME}: dictation failed: {message}");
             state.phase = phase;
             state.recording = None;
+            state.ended = Some(Instant::now());
             let button = match message.as_str() {
                 NO_MODEL => Some("Add a model"),
                 NOT_LOADED => Some("Open Models"),
@@ -254,6 +275,10 @@ impl Dictation {
         }
         if let Some(phase) = state.phase.after(event) {
             state.phase = phase;
+            if let Event::Typed = event {
+                eprintln!("{NAME}: dictation done");
+                state.ended = Some(Instant::now());
+            }
             self.pill.hide();
             mark("hidden");
         }
