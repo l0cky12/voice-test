@@ -26,7 +26,8 @@ const MESSAGE_TIME: Duration = Duration::from_secs(3);
 /// Long enough to reach the button with the mouse.
 const BUTTON_TIME: Duration = Duration::from_secs(8);
 /// Nobody reacts to the end of a dictation faster than this. A press that comes
-/// sooner was meant to stop it, so it must not start a new one.
+/// sooner was meant to stop it, so it must not start a new one. Nor must the
+/// rest of a burst of presses, each this soon after the one before.
 const REACTION_TIME: Duration = Duration::from_millis(500);
 const LISTENING: &str = "Listening…";
 const WORKING: &str = "Turning speech into text…";
@@ -97,7 +98,7 @@ struct State {
     message: String,
     recording: Option<Recording>,
     target: Option<Result<Target, &'static str>>,
-    /// When the last dictation typed its text or failed.
+    /// When the last dictation ended, or the last press ignored since then.
     ended: Option<Instant>,
 }
 
@@ -131,11 +132,12 @@ impl Dictation {
     /// did, because a press that seems to do nothing leaves no other trace.
     pub fn toggle(&self) -> Phase {
         let mut state = self.state();
-        if let Some(ended) = state.ended.map(|ended| ended.elapsed())
-            && ended < REACTION_TIME
+        if state
+            .ended
+            .is_some_and(|ended| ended.elapsed() < REACTION_TIME)
         {
-            let ended = ended.as_millis();
-            eprintln!("{NAME}: press ignored, the dictation ended {ended} ms before");
+            eprintln!("{NAME}: press ignored: too soon after the last dictation");
+            state.ended = Some(Instant::now());
             return state.phase;
         }
         let Some(phase) = state.phase.after(Event::Toggle) else {
@@ -274,7 +276,7 @@ impl Dictation {
         if let Some(phase) = state.phase.after(event) {
             state.phase = phase;
             if let Event::Typed = event {
-                eprintln!("{NAME}: dictation typed");
+                eprintln!("{NAME}: dictation done");
                 state.ended = Some(Instant::now());
             }
             self.pill.hide();

@@ -11,36 +11,37 @@ import tempfile
 import time
 from pathlib import Path
 
-from run import TEXTS, running_app, text_window, wait_for
+from run import PRESS_GAP, TEXTS, active_window, running_app, text_window, wait_for
 
 TEXT = "The quick brown fox jumps over 13 lazy dogs."
-# Seconds from the end of the dictation to the extra press.
-TOO_SOON = [0, 0.1, 0.2, 0.3]
-ON_PURPOSE = 0.7
+# Seconds before each extra press, from the end of the dictation.
+TOO_SOON = [[0], [0.1], [0.2], [0.25] * 5]
 
 
 def dictate(app, window):
     window.ask("clear")
     app.start()
+    if active_window() != window.address:
+        sys.exit("stopped: the test window isn't the active one, and typing would go elsewhere")
     app.ask("toggle")
     wait_for("typing to finish", lambda: app.ask("status") != "typing")
 
 
-def extra_press(app, window, pause):
+def extra_presses(app, window, pauses):
     """Whether the app stays idle and the text is there once."""
     dictate(app, window)
-    time.sleep(pause)
-    app.ask("toggle")
-    started = app.ask("status") == "listening"
-    if started:
-        app.ask("toggle")
-        wait_for("typing to finish", lambda: app.ask("status") != "typing")
-    return not started and window.text_after(TEXT) == TEXT
+    for pause in pauses:
+        time.sleep(pause)
+        if app.ask("toggle") == "listening":
+            app.ask("toggle")
+            wait_for("typing to finish", lambda: app.ask("status") != "typing")
+            return False
+    return window.text_after(TEXT) == TEXT
 
 
 def next_dictation(app, window):
     dictate(app, window)
-    time.sleep(ON_PURPOSE)
+    time.sleep(PRESS_GAP)
     started = app.ask("toggle") == "listening"
     app.ask("toggle")
     wait_for("typing to finish", lambda: app.ask("status") != "typing")
@@ -55,11 +56,11 @@ def main():
         texts_file.write_text(json.dumps([TEXT]))
         with running_app(**{TEXTS: str(texts_file)}) as app, text_window("wayland") as window:
             for _ in range(rounds):
-                for pause in TOO_SOON:
-                    passed.append(extra_press(app, window, pause))
-                    print(f"pressed again after {pause} s: {'ok' if passed[-1] else 'WRONG'}", flush=True)
+                for pauses in TOO_SOON:
+                    passed.append(extra_presses(app, window, pauses))
+                    print(f"pressed again after {pauses} s: {'ok' if passed[-1] else 'WRONG'}", flush=True)
                 passed.append(next_dictation(app, window))
-                print(f"next dictation after {ON_PURPOSE} s: {'ok' if passed[-1] else 'WRONG'}", flush=True)
+                print(f"next dictation after {PRESS_GAP} s: {'ok' if passed[-1] else 'WRONG'}", flush=True)
     print(f"{sum(passed)} of {len(passed)} right")
     return not all(passed)
 

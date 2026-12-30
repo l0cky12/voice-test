@@ -23,6 +23,8 @@ BACKENDS = {"wayland": "GdkWaylandDisplay", "x11": "X11Display"}
 TEXTS = f"{NAME.upper().replace('-', '_')}_TEXTS"
 TIMEOUT = 15
 SETTLE = 2
+# Longer than `REACTION_TIME` in the app.
+PRESS_GAP = 0.7
 
 
 def wait_for(what, check):
@@ -64,8 +66,12 @@ class App:
         return reply.stdout.strip()
 
     def start(self):
-        """Starts a dictation. Right after the last one, the app ignores presses."""
-        wait_for("the app to start listening", lambda: self.ask("toggle") == "listening")
+        """Starts a dictation. The app ignores presses too soon after the last one."""
+        for _ in range(3):
+            if self.ask("toggle") == "listening":
+                return
+            time.sleep(PRESS_GAP)
+        sys.exit(f"the app didn't start listening: {self.ask('status')}")
 
     def dictate(self, target):
         """One dictation. Returns whether the pill was on screen for it."""
