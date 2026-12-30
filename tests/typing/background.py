@@ -15,21 +15,24 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from run import TEXTS, TIMEOUT, active_window, hyprctl, running_app, text_window, wait_for
+from run import PRESS_GAP, TEXTS, TIMEOUT, active_window, hyprctl, running_app, text_window, wait_for
 from stops import DONE, PRESS, dictate, outcome, stays_still, wait_for_text
 
 PLAIN = "The quick brown fox jumps over 13 lazy dogs. " * 40
 UNUSUAL = "Café “it’s” 20 °C, Straße, Привет 日本語 🙂 and plain words. " * 20
 LONG = "The quick brown fox jumps over 13 lazy dogs. " * 560
+NEXT = "This is the next dictation."
+# Seconds until typing that waits says so.
+STUCK = 1.2
 # Letters on evdev keys 16 to 25, tapped one after the other.
 ROW = "qwertyuiop"
 
 
 @contextmanager
-def app_with(text):
+def app_with(*texts):
     with tempfile.TemporaryDirectory() as directory:
         texts_file = Path(directory) / "texts.json"
-        texts_file.write_text(json.dumps([text]))
+        texts_file.write_text(json.dumps(texts))
         with running_app(**{TEXTS: str(texts_file)}) as app:
             yield app
 
@@ -126,6 +129,53 @@ def frozen(which):
         return compare(window, text, "target") + compare(users, "", "user")
 
 
+def start_over(why):
+    """A press while the text is stuck drops the rest of it and starts a new dictation."""
+    backend = "x11" if why == "away" else "wayland"
+    with app_with(LONG[:9000], NEXT) as app, text_window(backend) as window:
+        dictate(app)
+        wait_for_text(window)
+        if why == "hangs":
+            window.process.send_signal(signal.SIGSTOP)
+        with text_window("wayland") as users:
+            time.sleep(STUCK)
+            # The second press is what someone does who thinks the key is dead.
+            replies = [app.ask("toggle"), app.ask("toggle")]
+            time.sleep(PRESS_GAP)
+            replies.append(app.ask("toggle"))
+            if replies != ["listening", "listening", "typing"]:
+                return [f"the presses gave {replies}"]
+            status = outcome(app)
+            problems = [] if status == DONE else [status]
+            problems += compare(users, NEXT, "user")
+            if why == "hangs":
+                window.process.send_signal(signal.SIGCONT)
+            before = window.ask("get")["text"] if why == "away" else None
+            focus(window)
+            time.sleep(1)
+            got = window.ask("get")["text"]
+            if before not in (None, got) or len(got) == 9000 or not LONG.startswith(got):
+                problems.append(f"the dropped text went on: {len(got)} letters, ending {got[-30:]!r}")
+            return problems
+
+
+def held_key():
+    """Pressing the shortcut holds Super, so waiting for keys must not drop the text."""
+    with app_with(PLAIN, NEXT) as app, text_window("wayland") as window:
+        robot = subprocess.Popen([PRESS, "+125", "mods=64", "wait=3500", "-125", "mods=0"])
+        try:
+            dictate(app)
+            time.sleep(STUCK)
+            reply = app.ask("toggle")
+            problems = [] if reply == "typing" else [f"the press gave {reply}"]
+            robot.wait(TIMEOUT)
+            status = outcome(app)
+            problems += [] if status == DONE else [status]
+            return problems + compare(window, PLAIN, "target")
+        finally:
+            robot.kill()
+
+
 CASES = {
     "plain text": lambda: while_typing(PLAIN),
     "unusual characters": lambda: while_typing(UNUSUAL),
@@ -135,6 +185,9 @@ CASES = {
     "x11 window waits": x11_waits,
     "target hangs": lambda: frozen("target"),
     "user's window hangs": lambda: frozen("user"),
+    "press while away": lambda: start_over("away"),
+    "press while it hangs": lambda: start_over("hangs"),
+    "press while a key is held": held_key,
     "long text": long_text,
 }
 

@@ -19,7 +19,7 @@ use crate::{
     settings::Store,
     speech::{NO_MODEL, NOT_LOADED, Speech},
     tagger::Tagger,
-    target::Target,
+    target::{Target, WAIT_KEYS},
 };
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
@@ -44,6 +44,8 @@ pub enum Phase {
 #[derive(Clone, Copy, Debug)]
 enum Event {
     Toggle,
+    /// A press while the text is stuck.
+    StartOver,
     Typed,
     Failed,
     MessageRead,
@@ -55,6 +57,7 @@ impl Phase {
         match (self, event) {
             (Phase::Idle | Phase::Failed, Event::Toggle) => Some(Phase::Listening),
             (Phase::Listening, Event::Toggle) => Some(Phase::Typing),
+            (Phase::Typing, Event::StartOver) => Some(Phase::Listening),
             (Phase::Typing, Event::Typed) => Some(Phase::Idle),
             (Phase::Listening | Phase::Typing, Event::Failed) => Some(Phase::Failed),
             (Phase::Failed, Event::MessageRead) => Some(Phase::Idle),
@@ -98,6 +101,9 @@ struct State {
     message: String,
     recording: Option<Recording>,
     target: Option<Result<Target, &'static str>>,
+    /// Whether typing waits for something that may never happen, such as the
+    /// user going back to a window.
+    stuck: bool,
     /// When the last dictation ended, or the last press ignored since then.
     ended: Option<Instant>,
 }
@@ -110,6 +116,7 @@ impl Dictation {
             message: String::new(),
             recording: None,
             target: None,
+            stuck: false,
             ended: None,
         };
         Self {
@@ -128,7 +135,8 @@ impl Dictation {
         }
     }
 
-    /// Starts listening, or stops and types what was heard. Logs what each press
+    /// Starts listening, or stops and types what was heard. When that text is
+    /// stuck, drops the rest of it and starts listening. Logs what each press
     /// did, because a press that seems to do nothing leaves no other trace.
     pub fn toggle(&self) -> Phase {
         let mut state = self.state();
@@ -140,7 +148,19 @@ impl Dictation {
             state.ended = Some(Instant::now());
             return state.phase;
         }
-        let Some(phase) = state.phase.after(Event::Toggle) else {
+        let stuck = std::mem::take(&mut state.stuck);
+        if stuck {
+            eprintln!("{NAME}: stuck text dropped: {}", state.message);
+            // The next press of someone who thinks the shortcut is dead must
+            // not stop the new dictation.
+            state.ended = Some(Instant::now());
+        }
+        let event = if stuck {
+            Event::StartOver
+        } else {
+            Event::Toggle
+        };
+        let Some(phase) = state.phase.after(event) else {
             eprintln!("{NAME}: press ignored: {}", state.message);
             return state.phase;
         };
@@ -212,7 +232,12 @@ impl Dictation {
         let this = self.clone();
         thread::spawn(move || match work(&this) {
             Ok(()) => this.finish(number, Event::Typed),
-            Err(message) => this.fail(&mut this.state(), message.to_string()),
+            Err(message) => {
+                let mut state = this.state();
+                if state.number == number {
+                    this.fail(&mut state, message.to_string());
+                }
+            }
         });
     }
 
@@ -220,8 +245,13 @@ impl Dictation {
         self.show(number, Phase::Typing, TYPING);
         let target = self.state().target.take();
         let target = target.ok_or("The dictation was stopped too early")??;
-        target.type_text(text, |notice| {
-            self.show(number, Phase::Typing, notice.unwrap_or(TYPING));
+        let wanted = || self.state().number == number;
+        target.type_text(text, wanted, |notice| {
+            let mut state = self.state();
+            if state.number == number {
+                state.stuck = notice.is_some_and(|reason| reason != WAIT_KEYS);
+                self.say(&mut state, notice.unwrap_or(TYPING), None);
+            }
         })
     }
 
@@ -243,6 +273,7 @@ impl Dictation {
             eprintln!("{NAME}: dictation failed: {message}");
             state.phase = phase;
             state.recording = None;
+            state.stuck = false;
             state.ended = Some(Instant::now());
             let button = match message.as_str() {
                 NO_MODEL => Some("Add a model"),
@@ -312,6 +343,16 @@ mod tests {
         use Event::*;
         assert_eq!(run(&[Toggle, Toggle, Toggle]), Phase::Typing);
         assert_eq!(run(&[Toggle, Toggle, Toggle, Typed]), Phase::Idle);
+    }
+
+    #[test]
+    fn starting_over_only_replaces_text_being_typed() {
+        use Event::*;
+        assert_eq!(run(&[Toggle, Toggle, StartOver]), Phase::Listening);
+        let next = [Toggle, Toggle, StartOver, Toggle];
+        assert_eq!(run(&next), Phase::Typing);
+        assert_eq!(run(&[StartOver]), Phase::Idle);
+        assert_eq!(run(&[Toggle, StartOver]), Phase::Listening);
     }
 
     #[test]
