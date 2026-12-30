@@ -42,7 +42,8 @@ const PRESSED: &str = "You pressed a key, so typing stopped.";
 const WAIT_LOCKED: &str = "Typing waits until you unlock the screen.";
 const WAIT_LAUNCHER: &str = "Close the launcher to finish typing.";
 const WAIT_AWAY: &str = "Go back to your window to finish typing.";
-const WAIT_KEYS: &str = "Let go of all keys to finish typing.";
+/// The one wait that a press of the shortcut can cause by itself.
+pub const WAIT_KEYS: &str = "Let go of all keys to finish typing.";
 const WAIT_BUSY: &str = "A window is busy, so typing is waiting.";
 
 /// Lua that names the keymap a keyboard has. Virtual keyboards don't say, so
@@ -119,9 +120,11 @@ return table.concat({ window.address, window.stable_id, window.pid, tostring(win
 
     /// Types the text into the window, whichever window the user is in now.
     /// While that isn't safe it waits, and `notice` gets the reason to show.
+    /// It leaves out the rest of the text once that isn't `wanted` any more.
     pub fn type_text(
         &self,
         text: &str,
+        wanted: impl Fn() -> bool,
         notice: impl FnMut(Option<&'static str>),
     ) -> Result<(), Box<dyn Error>> {
         if text.is_empty() {
@@ -137,6 +140,9 @@ return table.concat({ window.address, window.stable_id, window.pid, tostring(win
             keys.loaded = false;
             let mut rest = &chunk.strokes[..];
             while !rest.is_empty() {
+                if !wanted() {
+                    return Ok(());
+                }
                 if pace.busy() {
                     wait.more(WAIT_BUSY);
                     continue;

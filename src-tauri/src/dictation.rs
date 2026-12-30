@@ -19,7 +19,7 @@ use crate::{
     settings::Store,
     speech::{NO_MODEL, NOT_LOADED, Speech},
     tagger::Tagger,
-    target::Target,
+    target::{Target, WAIT_KEYS},
 };
 
 const MESSAGE_TIME: Duration = Duration::from_secs(3);
@@ -29,6 +29,9 @@ const BUTTON_TIME: Duration = Duration::from_secs(8);
 /// sooner was meant to stop it, so it must not start a new one. Nor must the
 /// rest of a burst of presses, each this soon after the one before.
 const REACTION_TIME: Duration = Duration::from_millis(500);
+/// How long the pill says why typing waits before a press drops the text. An app
+/// that only stalls for a moment must not cost anyone their words.
+const STUCK_AFTER: Duration = Duration::from_millis(1500);
 const LISTENING: &str = "Listening…";
 const WORKING: &str = "Turning speech into text…";
 const TYPING: &str = "Typing…";
@@ -44,6 +47,8 @@ pub enum Phase {
 #[derive(Clone, Copy, Debug)]
 enum Event {
     Toggle,
+    /// A press while the text is stuck.
+    StartOver,
     Typed,
     Failed,
     MessageRead,
@@ -55,6 +60,7 @@ impl Phase {
         match (self, event) {
             (Phase::Idle | Phase::Failed, Event::Toggle) => Some(Phase::Listening),
             (Phase::Listening, Event::Toggle) => Some(Phase::Typing),
+            (Phase::Typing, Event::StartOver) => Some(Phase::Listening),
             (Phase::Typing, Event::Typed) => Some(Phase::Idle),
             (Phase::Listening | Phase::Typing, Event::Failed) => Some(Phase::Failed),
             (Phase::Failed, Event::MessageRead) => Some(Phase::Idle),
@@ -98,6 +104,9 @@ struct State {
     message: String,
     recording: Option<Recording>,
     target: Option<Result<Target, &'static str>>,
+    /// Since when the pill says that typing waits for something that may never
+    /// happen, such as the user going back to a window.
+    waiting: Option<Instant>,
     /// When the last dictation ended, or the last press ignored since then.
     ended: Option<Instant>,
 }
@@ -110,6 +119,7 @@ impl Dictation {
             message: String::new(),
             recording: None,
             target: None,
+            waiting: None,
             ended: None,
         };
         Self {
@@ -128,7 +138,8 @@ impl Dictation {
         }
     }
 
-    /// Starts listening, or stops and types what was heard. Logs what each press
+    /// Starts listening, or stops and types what was heard. When that text is
+    /// stuck, drops the rest of it and starts listening. Logs what each press
     /// did, because a press that seems to do nothing leaves no other trace.
     pub fn toggle(&self) -> Phase {
         let mut state = self.state();
@@ -140,7 +151,22 @@ impl Dictation {
             state.ended = Some(Instant::now());
             return state.phase;
         }
-        let Some(phase) = state.phase.after(Event::Toggle) else {
+        let stuck = state
+            .waiting
+            .is_some_and(|since| since.elapsed() >= STUCK_AFTER);
+        if stuck {
+            state.waiting = None;
+            eprintln!("{NAME}: stuck text dropped: {}", state.message);
+            // The next press of someone who thinks the shortcut is dead must
+            // not stop the new dictation.
+            state.ended = Some(Instant::now());
+        }
+        let event = if stuck {
+            Event::StartOver
+        } else {
+            Event::Toggle
+        };
+        let Some(phase) = state.phase.after(event) else {
             eprintln!("{NAME}: press ignored: {}", state.message);
             return state.phase;
         };
@@ -212,7 +238,12 @@ impl Dictation {
         let this = self.clone();
         thread::spawn(move || match work(&this) {
             Ok(()) => this.finish(number, Event::Typed),
-            Err(message) => this.fail(&mut this.state(), message.to_string()),
+            Err(message) => {
+                let mut state = this.state();
+                if state.number == number {
+                    this.fail(&mut state, message.to_string());
+                }
+            }
         });
     }
 
@@ -220,8 +251,15 @@ impl Dictation {
         self.show(number, Phase::Typing, TYPING);
         let target = self.state().target.take();
         let target = target.ok_or("The dictation was stopped too early")??;
-        target.type_text(text, |notice| {
-            self.show(number, Phase::Typing, notice.unwrap_or(TYPING));
+        let wanted = || self.state().number == number;
+        target.type_text(text, wanted, |notice| {
+            let mut state = self.state();
+            if state.number == number {
+                state.waiting = notice
+                    .filter(|reason| *reason != WAIT_KEYS)
+                    .map(|_| state.waiting.unwrap_or_else(Instant::now));
+                self.say(&mut state, notice.unwrap_or(TYPING), None);
+            }
         })
     }
 
@@ -243,6 +281,7 @@ impl Dictation {
             eprintln!("{NAME}: dictation failed: {message}");
             state.phase = phase;
             state.recording = None;
+            state.waiting = None;
             state.ended = Some(Instant::now());
             let button = match message.as_str() {
                 NO_MODEL => Some("Add a model"),
@@ -275,6 +314,7 @@ impl Dictation {
         }
         if let Some(phase) = state.phase.after(event) {
             state.phase = phase;
+            state.waiting = None;
             if let Event::Typed = event {
                 eprintln!("{NAME}: dictation done");
                 state.ended = Some(Instant::now());
@@ -312,6 +352,16 @@ mod tests {
         use Event::*;
         assert_eq!(run(&[Toggle, Toggle, Toggle]), Phase::Typing);
         assert_eq!(run(&[Toggle, Toggle, Toggle, Typed]), Phase::Idle);
+    }
+
+    #[test]
+    fn starting_over_only_replaces_text_being_typed() {
+        use Event::*;
+        assert_eq!(run(&[Toggle, Toggle, StartOver]), Phase::Listening);
+        let next = [Toggle, Toggle, StartOver, Toggle];
+        assert_eq!(run(&next), Phase::Typing);
+        assert_eq!(run(&[StartOver]), Phase::Idle);
+        assert_eq!(run(&[Toggle, StartOver]), Phase::Listening);
     }
 
     #[test]
