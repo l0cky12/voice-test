@@ -29,6 +29,9 @@ const BUTTON_TIME: Duration = Duration::from_secs(8);
 /// sooner was meant to stop it, so it must not start a new one. Nor must the
 /// rest of a burst of presses, each this soon after the one before.
 const REACTION_TIME: Duration = Duration::from_millis(500);
+/// How long the pill says why typing waits before a press drops the text. An app
+/// that only stalls for a moment must not cost anyone their words.
+const STUCK_AFTER: Duration = Duration::from_millis(1500);
 const LISTENING: &str = "Listening…";
 const WORKING: &str = "Turning speech into text…";
 const TYPING: &str = "Typing…";
@@ -101,9 +104,9 @@ struct State {
     message: String,
     recording: Option<Recording>,
     target: Option<Result<Target, &'static str>>,
-    /// Whether typing waits for something that may never happen, such as the
-    /// user going back to a window.
-    stuck: bool,
+    /// Since when the pill says that typing waits for something that may never
+    /// happen, such as the user going back to a window.
+    waiting: Option<Instant>,
     /// When the last dictation ended, or the last press ignored since then.
     ended: Option<Instant>,
 }
@@ -116,7 +119,7 @@ impl Dictation {
             message: String::new(),
             recording: None,
             target: None,
-            stuck: false,
+            waiting: None,
             ended: None,
         };
         Self {
@@ -148,8 +151,11 @@ impl Dictation {
             state.ended = Some(Instant::now());
             return state.phase;
         }
-        let stuck = std::mem::take(&mut state.stuck);
+        let stuck = state
+            .waiting
+            .is_some_and(|since| since.elapsed() >= STUCK_AFTER);
         if stuck {
+            state.waiting = None;
             eprintln!("{NAME}: stuck text dropped: {}", state.message);
             // The next press of someone who thinks the shortcut is dead must
             // not stop the new dictation.
@@ -249,7 +255,9 @@ impl Dictation {
         target.type_text(text, wanted, |notice| {
             let mut state = self.state();
             if state.number == number {
-                state.stuck = notice.is_some_and(|reason| reason != WAIT_KEYS);
+                state.waiting = notice
+                    .filter(|reason| *reason != WAIT_KEYS)
+                    .map(|_| state.waiting.unwrap_or_else(Instant::now));
                 self.say(&mut state, notice.unwrap_or(TYPING), None);
             }
         })
@@ -273,7 +281,7 @@ impl Dictation {
             eprintln!("{NAME}: dictation failed: {message}");
             state.phase = phase;
             state.recording = None;
-            state.stuck = false;
+            state.waiting = None;
             state.ended = Some(Instant::now());
             let button = match message.as_str() {
                 NO_MODEL => Some("Add a model"),
@@ -306,6 +314,7 @@ impl Dictation {
         }
         if let Some(phase) = state.phase.after(event) {
             state.phase = phase;
+            state.waiting = None;
             if let Event::Typed = event {
                 eprintln!("{NAME}: dictation done");
                 state.ended = Some(Instant::now());

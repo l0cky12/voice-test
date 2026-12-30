@@ -22,8 +22,9 @@ PLAIN = "The quick brown fox jumps over 13 lazy dogs. " * 40
 UNUSUAL = "Café “it’s” 20 °C, Straße, Привет 日本語 🙂 and plain words. " * 20
 LONG = "The quick brown fox jumps over 13 lazy dogs. " * 560
 NEXT = "This is the next dictation."
-# Seconds until typing that waits says so.
-STUCK = 1.2
+# Seconds until typing that waits says so, but isn't stuck yet, and until it is.
+WAITING = 1.2
+STUCK = 3
 # Letters on evdev keys 16 to 25, tapped one after the other.
 ROW = "qwertyuiop"
 
@@ -138,7 +139,10 @@ def start_over(why):
         if why == "hangs":
             window.process.send_signal(signal.SIGSTOP)
         with text_window("wayland") as users:
-            time.sleep(STUCK)
+            time.sleep(WAITING)
+            if (reply := app.ask("toggle")) != "typing":
+                return [f"a press after a short wait gave {reply}"]
+            time.sleep(STUCK - WAITING)
             # The second press is what someone does who thinks the key is dead.
             replies = [app.ask("toggle"), app.ask("toggle")]
             time.sleep(PRESS_GAP)
@@ -153,8 +157,10 @@ def start_over(why):
             before = window.ask("get")["text"] if why == "away" else None
             focus(window)
             time.sleep(1)
+            early = window.ask("get")["text"]
+            time.sleep(0.5)
             got = window.ask("get")["text"]
-            if before not in (None, got) or len(got) == 9000 or not LONG.startswith(got):
+            if before not in (None, got) or got != early or not LONG[:8999].startswith(got):
                 problems.append(f"the dropped text went on: {len(got)} letters, ending {got[-30:]!r}")
             return problems
 
@@ -162,7 +168,7 @@ def start_over(why):
 def held_key():
     """Pressing the shortcut holds Super, so waiting for keys must not drop the text."""
     with app_with(PLAIN, NEXT) as app, text_window("wayland") as window:
-        robot = subprocess.Popen([PRESS, "+125", "mods=64", "wait=3500", "-125", "mods=0"])
+        robot = subprocess.Popen([PRESS, "+125", "mods=64", "wait=5000", "-125", "mods=0"])
         try:
             dictate(app)
             time.sleep(STUCK)
