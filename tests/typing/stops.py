@@ -86,7 +86,7 @@ def outcome(app):
 
 
 def dictate(app):
-    app.ask("toggle")
+    app.start()
     app.ask("toggle")
 
 

@@ -21,7 +21,7 @@ ON_PURPOSE = 0.7
 
 def dictate(app, window):
     window.ask("clear")
-    wait_for("the app to start listening", lambda: app.ask("toggle") == "listening")
+    app.start()
     app.ask("toggle")
     wait_for("typing to finish", lambda: app.ask("status") != "typing")
 

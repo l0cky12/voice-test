@@ -63,10 +63,13 @@ class App:
         reply = subprocess.run([APP, command], env=self.env, capture_output=True, text=True, timeout=TIMEOUT)
         return reply.stdout.strip()
 
+    def start(self):
+        """Starts a dictation. Right after the last one, the app ignores presses."""
+        wait_for("the app to start listening", lambda: self.ask("toggle") == "listening")
+
     def dictate(self, target):
         """One dictation. Returns whether the pill was on screen for it."""
-        if self.ask("toggle") != "listening":
-            sys.exit("the app didn't start listening")
+        self.start()
         wait_for("the pill", pill_on_screen)
         if active_window() != target:
             sys.exit("stopped: the test window isn't the active one, and typing would go elsewhere")

@@ -82,6 +82,7 @@ Tests, in a Hyprland session you aren't typing in:
 
     cargo test
     python3 tests/typing/run.py
+    python3 tests/typing/presses.py      # presses the shortcut again right after a dictation
     python3 tests/speech/run.py          # plays a clip into a fake microphone, silently
     python3 tests/speed/run.py           # times each stage of a dictation
 
@@ -113,7 +114,7 @@ For live text, see `bindings/rust/transcribe-cpp/examples/streaming.rs` in [tran
 
 Arch Linux, Hyprland 0.57, PipeWire, Ryzen 9 5900X, 62 GB RAM, RTX 3070 8 GB and a second AMD card.
 
-Super+R runs the owner's script, `~/.config/hypr/scripts/voice-dictation`. It runs this app's installed `~/.local/bin/voice-test-toggle`, then `voice-test toggle`, and the older Hyprvoice where neither is there. `voice-test-toggle` does the same as `voice-test toggle`, without the time it takes to load the app's libraries. `voice-test.service` starts the app at login. Rebuilding doesn't update the installed copy. Leave the script and the rest of `~/.config/hypr` alone. The finished app must spot a shortcut that's taken and ask before taking it over.
+Super+R runs the owner's script, `~/.config/hypr/scripts/voice-dictation`. It runs this app's installed `~/.local/bin/voice-test-toggle`, then `voice-test toggle`, and the older Hyprvoice where neither is there. `voice-test-toggle` does the same as `voice-test toggle`, without the time it takes to load the app's libraries. `voice-test.service` starts the app at login. Rebuilding doesn't update the installed copy. `journalctl --user -u voice-test` shows what each press did and how each dictation ended, but never what was said. Leave the script and the rest of `~/.config/hypr` alone. The finished app must spot a shortcut that's taken and ask before taking it over.
 
 ## Steps
 
